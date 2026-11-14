@@ -46,6 +46,10 @@ Sources: Apple, "Meet Liquid Glass" (WWDC25); Apple, "What's new in SwiftUI" (WW
 | 10 | **Live numbers use monospaced digits.** This deliberately differs from the dataviz default (proportional figures for big numbers): values here refresh every second, and proportional digits make the layout jitter. | Readability of live data |
 | 11 | **Accessibility built in.** Reduce Motion turns off chart animation; charts have VoiceOver summaries; status uses icon plus text; hit targets are at least 24 pt. | HIG accessibility; dataviz accessibility pass |
 
+## 5a. Shell polish from Kiri (14 Nov 2026)
+
+Borrowed Kiri’s density patterns (not its Docker chrome): sidebar trailing counts, a solid bottom status bar (CPU / memory / pressure / process count), Processes filter pills with counts and status dots, section headers `Title — N`, and Quit / Force Quit / More on process rows. Spec: `docs/superpowers/specs/2026-11-14-vigil-kiri-shell-polish-design.md`.
+
 ## 5. Recommended next, not built yet
 
 - **Rules / alerts** in the style of iStat Menus (for example "notify when CPU is above 80% for 30 s" or "disk below 10 GB"). This is the most-praised feature in the category and fits Vigil's existing history store.

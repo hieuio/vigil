@@ -5,7 +5,7 @@ import SwiftUI
 /// Bluetooth Settings… and Refresh; then Connected, Paired-not-connected and
 /// Nearby sections, each a Device | Signal | Battery table with row actions.
 struct BluetoothView: View {
-    @StateObject private var bt = BluetoothManager()
+    @ObservedObject private var bt = BluetoothManager.shared
     @State private var confirmForget: BluetoothDevice?
     @State private var renaming: BluetoothDevice?
     @State private var newName = ""

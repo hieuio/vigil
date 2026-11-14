@@ -65,7 +65,17 @@ struct ProcessesView: View {
             PageHeader(title: L("Processes"),
                        subtitle: "\(monitor.processes.count.formatted()) processes · \(monitor.threadCount.formatted()) threads")
             HStack(spacing: 10) {
-                ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) }, selection: $filter)
+                ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) },
+                           counts: [
+                               .all: monitor.processes.count,
+                               .apps: monitor.processes.filter(\.isApp).count,
+                               .background: monitor.processes.filter { !$0.isApp }.count
+                           ],
+                           dots: [
+                               .apps: Theme.Status.good.color,
+                               .background: Theme.inkMuted
+                           ],
+                           selection: $filter)
                 Button { tree.toggle() } label: {
                     Label("Process tree", systemImage: "list.bullet.indent")
                         .foregroundStyle(tree ? Theme.brand : Theme.inkSecondary)
@@ -161,9 +171,13 @@ struct ProcessesView: View {
                         Section {
                             if !collapsed.contains(title) {
                                 ForEach(rows, id: \.0.pid) { row, depth in
-                                    ProcessTableRow(row: row, depth: depth, selected: selection == row.pid)
-                                        .onTapGesture { selection = row.pid }
-                                        .contextMenu { actions(for: row) }
+                                    ProcessTableRow(row: row, depth: depth, selected: selection == row.pid,
+                                                    onQuit: { ProcessActions.quit(row.pid) },
+                                                    onForceQuit: { confirmForceQuit = row }) {
+                                        actions(for: row)
+                                    }
+                                    .onTapGesture { selection = row.pid }
+                                    .contextMenu { actions(for: row) }
                                 }
                             }
                         } header: {
@@ -183,8 +197,7 @@ struct ProcessesView: View {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                     .rotationEffect(.degrees(collapsed.contains(title) ? 0 : 90))
-                Text(title).font(.callout.weight(.semibold))
-                Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+                Text("\(title) — \(count)").font(.callout.weight(.semibold)).monospacedDigit()
                 Spacer()
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
@@ -203,6 +216,7 @@ struct ProcessesView: View {
             sortHeader("Memory", .memory).frame(width: 90, alignment: .trailing)
             sortHeader("Threads", .threads).frame(width: 70, alignment: .trailing)
             sortHeader("Power draw", .power).frame(width: 96, alignment: .trailing)
+            Text("").frame(width: 88) // row actions
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(Theme.inkSecondary)
@@ -253,10 +267,13 @@ struct ProcessesView: View {
 }
 
 /// One table row. CPU carries a small bar like the reference app.
-struct ProcessTableRow: View {
+struct ProcessTableRow<More: View>: View {
     let row: ProcessRow
     let depth: Int
     let selected: Bool
+    var onQuit: (() -> Void)?
+    var onForceQuit: (() -> Void)?
+    @ViewBuilder var moreMenu: () -> More
     @State private var hovering = false
 
     var body: some View {
@@ -284,6 +301,29 @@ struct ProcessTableRow: View {
                 .frame(width: 90, alignment: .trailing)
             Text(row.noAccess ? "—" : "\(row.threads)").frame(width: 70, alignment: .trailing)
             Text(row.noAccess ? "—" : Format.milliwatts(row.watts)).frame(width: 96, alignment: .trailing)
+
+            if selected || hovering {
+                HStack(spacing: 2) {
+                    if row.isApp {
+                        Button(action: { onQuit?() }) {
+                            Image(systemName: "xmark.circle").help(L("Quit"))
+                        }
+                    }
+                    Button(role: .destructive, action: { onForceQuit?() }) {
+                        Image(systemName: "xmark.octagon.fill").help(L("Force Quit"))
+                    }
+                    .tint(Theme.Status.critical.color)
+                    Menu {
+                        moreMenu()
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .frame(width: 88, alignment: .trailing)
+            } else {
+                Color.clear.frame(width: 88)
+            }
         }
         .font(.callout.monospacedDigit())
         .padding(.horizontal, 12).padding(.vertical, 5)

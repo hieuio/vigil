@@ -358,8 +358,11 @@ struct UnderlineTabs<T: Hashable>: View {
 }
 
 /// Pill filters (All | Apps | Background); the selected chip is filled.
+/// Optional trailing counts and status dots (Kiri-style).
 struct ChipPicker<T: Hashable>: View {
     let items: [(T, String)]
+    var counts: [T: Int] = [:]
+    var dots: [T: Color] = [:]
     @Binding var selection: T
 
     var body: some View {
@@ -367,11 +370,20 @@ struct ChipPicker<T: Hashable>: View {
             ForEach(items, id: \.0) { item, title in
                 let on = item == selection
                 Button { selection = item } label: {
-                    Text(title).font(.callout.weight(on ? .semibold : .regular))
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .foregroundStyle(on ? Color.black : Theme.inkSecondary)
-                        .background(Capsule().fill(on ? Color.white : .clear))
-                        .contentShape(Capsule())
+                    HStack(spacing: 6) {
+                        if let dot = dots[item] {
+                            Circle().fill(dot).frame(width: 7, height: 7)
+                        }
+                        Text(title).font(.callout.weight(on ? .semibold : .regular))
+                        if let n = counts[item] {
+                            Text("\(n)").font(.caption.monospacedDigit())
+                                .foregroundStyle(on ? Color.black.opacity(0.55) : Theme.inkMuted)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .foregroundStyle(on ? Color.black : Theme.inkSecondary)
+                    .background(Capsule().fill(on ? Color.white : .clear))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -379,6 +391,67 @@ struct ChipPicker<T: Hashable>: View {
         .padding(2)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
     }
+}
+
+/// Always-on strip under the main window: live CPU, memory, pressure, process count.
+struct WindowStatusBar: View {
+    @EnvironmentObject private var monitor: SystemMonitor
+    @ObservedObject private var helper = HelperClient.shared
+
+    var body: some View {
+        HStack(spacing: 14) {
+            status("CPU", Format.percent(monitor.totalCPU), Theme.Status.forLoad(monitor.totalCPU).color)
+            Divider().frame(height: 12)
+            status("Memory",
+                   "\(Format.bytes(monitor.memory.used)) / \(Format.bytes(monitor.memory.total))",
+                   Theme.Status.forLoad(monitor.memory.fraction).color)
+            Text(monitor.memory.pressure.rawValue)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(pressureColor)
+            Divider().frame(height: 12)
+            Text("\(monitor.processes.count) processes")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.inkSecondary)
+            if !helper.isEnabled {
+                Text("Helper off").font(.caption).foregroundStyle(Theme.inkMuted)
+            }
+            Spacer(minLength: 8)
+            Text(Self.shortVersion)
+                .font(.caption2)
+                .foregroundStyle(Theme.inkMuted)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 30)
+        .background(Theme.tile)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.tileBorder).frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Status")
+        .accessibilityValue("CPU \(Format.percent(monitor.totalCPU)), memory \(Format.percent(monitor.memory.fraction)), \(monitor.processes.count) processes")
+    }
+
+    private func status(_ label: String, _ value: String, _ dot: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(dot).frame(width: 6, height: 6)
+            Text(label).foregroundStyle(Theme.inkSecondary)
+            Text(value).fontWeight(.medium).monospacedDigit()
+        }
+        .font(.caption)
+    }
+
+    private var pressureColor: Color {
+        switch monitor.memory.pressure {
+        case .normal: return Theme.Status.good.color
+        case .warning: return Theme.Status.warning.color
+        case .critical: return Theme.Status.critical.color
+        }
+    }
+
+    private static let shortVersion: String = {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        return "Vigil \(v)"
+    }()
 }
 
 /// Toolbar search button that opens quick search, styled as a field with a ⌘K hint.

@@ -12,6 +12,12 @@ extension EnvironmentValues {
     }
 }
 
+/// Lets the sidebar show Cleanup result counts without observing CleanupView state.
+final class CleanupBoard: ObservableObject {
+    static let shared = CleanupBoard()
+    @Published var itemCount = 0
+}
+
 struct ContentView: View {
     /// Intentionally not `@EnvironmentObject` — observing the monitor here
     /// rebuilt the whole split view (sidebar + charts) on every sample and froze the UI.
@@ -22,71 +28,79 @@ struct ContentView: View {
     @ObservedObject private var license = LicenseManager.shared
 
     var body: some View {
-        NavigationSplitView {
-            VStack(spacing: 0) {
-                List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
-                    // Brand row, then pages in the user's order (Settings › Sidebar).
-                    HStack(spacing: 8) {
-                        Image(systemName: "gauge.with.dots.needle.67percent")
-                            .font(.title3).foregroundStyle(Theme.brand)
-                        Text("Vigil").font(.headline)
-                    }
-                    .padding(.vertical, 6)
-                    .notSelectable()
-
-                    ForEach(prefs.visiblePages) { p in
-                        HStack {
-                            Label {
-                                Text(p.title)
-                            } icon: {
-                                Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
-                            }
-                            Spacer()
-                            if p == .processes { ProcessCountBadge() }
+        VStack(spacing: 0) {
+            NavigationSplitView {
+                VStack(spacing: 0) {
+                    List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
+                        // Brand row, then pages in the user's order (Settings › Sidebar).
+                        HStack(spacing: 8) {
+                            Image(systemName: "gauge.with.dots.needle.67percent")
+                                .font(.title3).foregroundStyle(Theme.brand)
+                            Text("Vigil").font(.headline)
                         }
-                        .tag(p)
-                    }
-                    .onMove { from, to in
-                        var visible = prefs.visiblePages
-                        visible.move(fromOffsets: from, toOffset: to)
-                        prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
-                    }
-                }
-                .listStyle(.sidebar)
-                .accentColor(Theme.brand)
-                .contextMenu(forSelectionType: Page.self) { pages in
-                    if let p = pages.first {
-                        Button("Move Up") { prefs.move(p, by: -1) }
-                        Button("Move Down") { prefs.move(p, by: 1) }
-                        Button("Hide from Sidebar") { prefs.setHidden(p, true) }
-                    }
-                }
+                        .padding(.vertical, 6)
+                        .notSelectable()
 
-                licenseBadge
-                Button(action: openSettings) {
-                    Label(L("Settings"), systemImage: "gearshape")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        ForEach(prefs.visiblePages) { p in
+                            HStack {
+                                Label {
+                                    Text(p.title)
+                                } icon: {
+                                    Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
+                                }
+                                Spacer()
+                                SidebarCountBadge(page: p)
+                            }
+                            .tag(p)
+                        }
+                        .onMove { from, to in
+                            var visible = prefs.visiblePages
+                            visible.move(fromOffsets: from, toOffset: to)
+                            prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
+                        }
+                    }
+                    .listStyle(.sidebar)
+                    .accentColor(Theme.brand)
+                    .contextMenu(forSelectionType: Page.self) { pages in
+                        if let p = pages.first {
+                            Button("Move Up") { prefs.move(p, by: -1) }
+                            Button("Move Down") { prefs.move(p, by: 1) }
+                            Button("Hide from Sidebar") { prefs.setHidden(p, true) }
+                        }
+                    }
+
+                    licenseBadge
+                    Button(action: openSettings) {
+                        Label(L("Settings"), systemImage: "gearshape")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.inkSecondary)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.inkSecondary)
-                .padding(.horizontal, 18).padding(.vertical, 12)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            } detail: {
+                page(nav.page)
+                    .navigationTitle(nav.page.title)
+                    .hideToolbarTitle()   // the page draws its own large title
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { AskAIButton(page: nav.page) }
+                        ToolbarItem(placement: .primaryAction) { QuickSearchField() }
+                    }
+                    .disabled(!license.isUnlocked && nav.page != .summary)
+                    .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
-        } detail: {
-            page(nav.page)
-                .navigationTitle(nav.page.title)
-                .hideToolbarTitle()   // the page draws its own large title
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) { AskAIButton(page: nav.page) }
-                    ToolbarItem(placement: .primaryAction) { QuickSearchField() }
-                }
-                .disabled(!license.isUnlocked && nav.page != .summary)
-                .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
+
+            WindowStatusBar()
         }
         .sheet(item: $nav.detailApp) { app in AppDetailView(app: app) }
         .sheet(isPresented: $nav.showQuickSearch) { QuickSearchView() }
-        .onAppear { applyPageNeeds(nav.page) }
+        .onAppear {
+            applyPageNeeds(nav.page)
+            BluetoothManager.shared.refresh()
+            AppCatalog.shared.loadIfNeeded()
+        }
         .onChange(of: nav.page) { applyPageNeeds($0) }
         .background(shortcuts)
     }
@@ -112,17 +126,6 @@ struct ContentView: View {
         monitor?.wantsSensors = p.needsSensors
     }
 
-    /// Tiny observer so only the badge redraws when process count changes.
-    private struct ProcessCountBadge: View {
-        @EnvironmentObject var monitor: SystemMonitor
-        var body: some View {
-            if !monitor.processes.isEmpty {
-                Text("\(monitor.processes.count)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
-            }
-        }
-    }
-
     /// ⌘K quick search and ⌥⌘↑/↓ to reorder the selected sidebar page.
     private var shortcuts: some View {
         Group {
@@ -146,6 +149,46 @@ struct ContentView: View {
         case .licensed:
             EmptyView()
         }
+    }
+}
+
+/// Per-page trailing count. Each badge observes only what it needs.
+struct SidebarCountBadge: View {
+    let page: Page
+    @EnvironmentObject private var monitor: SystemMonitor
+    @ObservedObject private var catalog = AppCatalog.shared
+    @ObservedObject private var bt = BluetoothManager.shared
+    @ObservedObject private var cleanup = CleanupBoard.shared
+
+    var body: some View {
+        if let n = count {
+            Text("\(n)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.inkSecondary)
+        }
+    }
+
+    private var count: Int? {
+        switch page {
+        case .summary: return nil
+        case .performance: return performanceDeviceCount
+        case .processes: return monitor.processes.isEmpty ? nil : monitor.processes.count
+        case .apps: return catalog.apps.isEmpty ? nil : catalog.apps.count
+        case .bluetooth: return bt.paired.count
+        case .cleanup: return cleanup.itemCount > 0 ? cleanup.itemCount : nil
+        case .diskSpace: return monitor.volumes.isEmpty ? nil : monitor.volumes.count
+        }
+    }
+
+    private var performanceDeviceCount: Int {
+        var n = 2 // CPU, Memory
+        n += monitor.gpus.count
+        if HardwareInfo.current.isAppleSilicon { n += 1 }
+        n += monitor.diskIO.count
+        n += monitor.interfaces.count
+        n += 2 // Power, Thermals
+        if monitor.battery != nil { n += 1 }
+        return n
     }
 }
 

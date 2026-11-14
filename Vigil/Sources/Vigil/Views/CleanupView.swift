@@ -217,6 +217,7 @@ struct CleanupView: View {
             }
             DispatchQueue.main.async {
                 items = found
+                CleanupBoard.shared.itemCount = found.count
                 // Pre-select safe categories only; review-only items stay unselected.
                 selected = Set(found.filter { !$0.category.reviewOnly }.map(\.url))
                 scanning = false

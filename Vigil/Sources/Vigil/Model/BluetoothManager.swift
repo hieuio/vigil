@@ -31,6 +31,8 @@ struct BluetoothDevice: Identifiable {
 /// and battery levels from the HID registry plus `system_profiler` (which is
 /// where macOS exposes per-earbud AirPods levels).
 final class BluetoothManager: NSObject, ObservableObject, IOBluetoothDeviceInquiryDelegate, CBCentralManagerDelegate {
+    static let shared = BluetoothManager()
+
     @Published private(set) var paired: [BluetoothDevice] = []
     @Published private(set) var nearby: [BluetoothDevice] = []
     @Published private(set) var isScanning = false
