@@ -1,0 +1,307 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct DiskSpaceView: View {
+    @EnvironmentObject var monitor: SystemMonitor
+    @State private var root: DiskNode?
+    @State private var current: DiskNode?
+    @State private var selected = Set<URL>()
+    @State private var scanning = false
+    @State private var progress = ""
+    @State private var filter = ""
+    @State private var confirmTrash = false
+    @State private var scanner = DiskScanner()
+    @State private var scanTarget: URL = URL(fileURLWithPath: "/")
+    @State private var refreshToken = 0
+    /// URL → node, built once per scan so selection and search don't re-walk the tree.
+    @State private var index: [URL: DiskNode] = [:]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            if let current {
+                HSplitView {
+                    folderTree.frame(minWidth: 220, idealWidth: 280, maxWidth: 380)
+                    VStack(spacing: 0) {
+                        breadcrumb(current)
+                        Treemap(nodes: visibleChildren(current), selected: $selected) { node in
+                            if node.isDirectory, !node.children.isEmpty { self.current = node; selected = [] }
+                        }
+                        .id(refreshToken)
+                    }
+                }
+            } else {
+                VStack(spacing: 12) {
+                    if scanning {
+                        ProgressView()
+                        Text(progress).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    } else {
+                        Image(systemName: "square.grid.3x3.square").font(.system(size: 44)).foregroundStyle(.secondary)
+                        Text("Pick a disk or folder and scan it to see what takes up space.")
+                            .foregroundStyle(.secondary)
+                        Text("Grant Full Disk Access in Settings for complete results.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .alert("Move \(selected.count) items to the Trash?", isPresented: $confirmTrash) {
+            Button(L("Move to Trash"), role: .destructive, action: trashSelected)
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(Format.bytes(selectedNodes.reduce(0) { $0 + $1.size }) + " will be moved to the Trash.")
+        }
+    }
+
+    private var toolbar: some View {
+        HStack {
+            Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
+                ForEach(monitor.volumes) { v in Button(v.name) { scanTarget = v.url } }
+                Divider()
+                Button("Home folder") { scanTarget = FileManager.default.homeDirectoryForCurrentUser }
+                Button("Choose Folder…") {
+                    let p = NSOpenPanel()
+                    p.canChooseDirectories = true
+                    p.canChooseFiles = false
+                    if p.runModal() == .OK, let url = p.url { scanTarget = url }
+                }
+            }
+            .frame(width: 180)
+            if scanning {
+                Button("Stop") { scanner.cancel() }
+            } else {
+                Button(L("Scan"), action: scan)
+            }
+            if root != nil {
+                TextField(L("Search"), text: $filter).textFieldStyle(.roundedBorder).frame(width: 200)
+            }
+            Spacer()
+            if let root { Text("\(Format.bytes(root.size)) · \(scanner.filesScanned) files").foregroundStyle(.secondary) }
+            Button(L("Export CSV")) { exportCSV() }.disabled(root == nil)
+            Button(L("Move to Trash") + "…") { confirmTrash = true }.disabled(selected.isEmpty)
+        }
+        .padding(10)
+    }
+
+    private func breadcrumb(_ node: DiskNode) -> some View {
+        var chain: [DiskNode] = []
+        var n: DiskNode? = node
+        while let x = n { chain.insert(x, at: 0); n = x.parent }
+        return HStack(spacing: 4) {
+            ForEach(chain) { c in
+                Button(c.name) { current = c; selected = [] }.buttonStyle(.link)
+                if c !== chain.last { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+    }
+
+    private var folderTree: some View {
+        List(selection: Binding(get: { current?.url }, set: { url in
+            if let url, let node = index[url] {
+                current = node.isDirectory ? node : node.parent
+                selected = node.isDirectory ? [] : [url]
+            }
+        })) {
+            if let root {
+                if filter.isEmpty {
+                    OutlineGroup([root], children: \.childrenOrNil) { node in treeRow(node).tag(node.url) }
+                } else {
+                    ForEach(index.values.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+                        .sorted { $0.size > $1.size }.prefix(300)) { node in
+                        treeRow(node, showPath: true).tag(node.url)
+                    }
+                }
+            }
+        }
+    }
+
+    private func treeRow(_ node: DiskNode, showPath: Bool = false) -> some View {
+        HStack {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: node.url.path)).resizable().frame(width: 16, height: 16)
+            VStack(alignment: .leading) {
+                Text(node.name).lineLimit(1)
+                if showPath { Text(node.url.deletingLastPathComponent().path).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer()
+            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) }
+            Button(L("Move to Trash") + "…") { selected = [node.url]; confirmTrash = true }
+        }
+    }
+
+    private func visibleChildren(_ node: DiskNode) -> [DiskNode] {
+        Array(node.children.filter { $0.size > 0 }.prefix(150))
+    }
+
+    private var selectedNodes: [DiskNode] { selected.compactMap { index[$0] } }
+
+    private func scan() {
+        scanning = true
+        root = nil
+        current = nil
+        selected = []
+        let target = scanTarget
+        let s = DiskScanner()
+        scanner = s
+        DispatchQueue.global(qos: .userInitiated).async {
+            let tree = s.scan(target) { count, path in
+                DispatchQueue.main.async { progress = "\(count) files · \(path)" }
+            }
+            let built = Dictionary(tree.flatten().map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+            DispatchQueue.main.async {
+                root = tree
+                current = tree
+                index = built
+                scanning = false
+            }
+        }
+    }
+
+    private func trashSelected() {
+        for node in selectedNodes {
+            guard (try? FileManager.default.trashItem(at: node.url, resultingItemURL: nil)) != nil else { continue }
+            // Remove from the tree and shrink every ancestor.
+            var p = node.parent
+            p?.children.removeAll { $0 === node }
+            while let x = p { x.size -= node.size; p = x.parent }
+            for gone in node.flatten() { index[gone.url] = nil }
+        }
+        selected = []
+        refreshToken += 1
+    }
+
+    private func exportCSV() {
+        guard let root else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "Disk space \(Date().formatted(date: .numeric, time: .omitted)).csv"
+            .replacingOccurrences(of: "/", with: "-")
+        if panel.runModal() == .OK, let url = panel.url {
+            try? DiskScanner.csv(root).write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+}
+
+/// Squarified treemap (Bruls et al.). Click selects, ⌘-click adds to the
+/// selection, double-click opens a folder.
+struct Treemap: View {
+    let nodes: [DiskNode]
+    @Binding var selected: Set<URL>
+    let open: (DiskNode) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let rects = Self.layout(nodes.map { Double($0.size) }, in: CGRect(origin: .zero, size: geo.size))
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(zip(nodes, rects)), id: \.0.url) { node, rect in
+                    tile(node, rect)
+                }
+            }
+        }
+        .padding(6)
+    }
+
+    private func tile(_ node: DiskNode, _ rect: CGRect) -> some View {
+        let isSelected = selected.contains(node.url)
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(color(for: node).opacity(isSelected ? 0.95 : 0.7))
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(isSelected ? Color.primary : Color.black.opacity(0.15), lineWidth: isSelected ? 2 : 0.5)
+            if rect.width > 60 && rect.height > 30 {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(node.name).font(.caption.weight(.medium)).lineLimit(1)
+                    Text(Format.bytes(node.size)).font(.caption2)
+                }
+                .foregroundStyle(.white)
+                .padding(4)
+            }
+        }
+        .frame(width: max(rect.width - 2, 0), height: max(rect.height - 2, 0))
+        .offset(x: rect.minX + 1, y: rect.minY + 1)
+        .help("\(node.url.path)\n\(Format.bytes(node.size))")
+        .onTapGesture(count: 2) { open(node) }
+        .onTapGesture {
+            if NSEvent.modifierFlags.contains(.command) {
+                if isSelected { selected.remove(node.url) } else { selected.insert(node.url) }
+            } else {
+                selected = [node.url]
+            }
+        }
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) }
+            if node.isDirectory { Button("Open") { open(node) } }
+        }
+    }
+
+    private func color(for node: DiskNode) -> Color {
+        if node.isDirectory { return .accentColor }
+        switch node.url.pathExtension.lowercased() {
+        case "mov", "mp4", "mkv", "avi", "m4v": return .purple
+        case "jpg", "jpeg", "png", "heic", "raw", "psd": return .pink
+        case "mp3", "m4a", "wav", "aiff", "flac": return .orange
+        case "zip", "dmg", "pkg", "iso", "tar", "gz", "xip": return .brown
+        case "app": return .green
+        default: return .gray
+        }
+    }
+
+    // MARK: Squarified layout
+
+    static func layout(_ values: [Double], in rect: CGRect) -> [CGRect] {
+        let total = values.reduce(0, +)
+        guard total > 0, rect.width > 0, rect.height > 0 else { return values.map { _ in .zero } }
+        let scale = Double(rect.width * rect.height) / total
+        let areas = values.map { $0 * scale }
+        var result = [CGRect](repeating: .zero, count: values.count)
+        var free = rect
+        var i = 0
+        while i < areas.count {
+            let short = Double(min(free.width, free.height))
+            var row = [i]
+            var j = i + 1
+            while j < areas.count, worst(row.map { areas[$0] }, short) >= worst((row + [j]).map { areas[$0] }, short) {
+                row.append(j)
+                j += 1
+            }
+            free = place(row, areas, in: free, into: &result)
+            i = j
+        }
+        return result
+    }
+
+    private static func worst(_ row: [Double], _ side: Double) -> Double {
+        let s = row.reduce(0, +)
+        guard s > 0, let mx = row.max(), let mn = row.min(), mn > 0 else { return .infinity }
+        return max(side * side * mx / (s * s), (s * s) / (side * side * mn))
+    }
+
+    private static func place(_ row: [Int], _ areas: [Double], in free: CGRect, into result: inout [CGRect]) -> CGRect {
+        let sum = row.reduce(0) { $0 + areas[$1] }
+        if free.width >= free.height {
+            let w = CGFloat(sum / Double(free.height))
+            var y = free.minY
+            for k in row {
+                let h = CGFloat(areas[k]) / w
+                result[k] = CGRect(x: free.minX, y: y, width: w, height: h)
+                y += h
+            }
+            return CGRect(x: free.minX + w, y: free.minY, width: free.width - w, height: free.height)
+        } else {
+            let h = CGFloat(sum / Double(free.width))
+            var x = free.minX
+            for k in row {
+                let w = CGFloat(areas[k]) / h
+                result[k] = CGRect(x: x, y: free.minY, width: w, height: h)
+                x += w
+            }
+            return CGRect(x: free.minX, y: free.minY + h, width: free.width, height: free.height - h)
+        }
+    }
+}

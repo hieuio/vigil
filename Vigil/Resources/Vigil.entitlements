@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Not sandboxed: a system monitor needs libproc, IOKit and other apps' files.
+         Hardened runtime needs no exceptions; libIOReport is Apple-signed. -->
+</dict>
+</plist>

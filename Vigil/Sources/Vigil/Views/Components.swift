@@ -1,0 +1,423 @@
+import Charts
+import SwiftUI
+
+/// Content-layer tile: solid surface, hairline ring, title row.
+/// Never glass (data must stay legible; see DESIGN.md §4.1).
+struct Card<Content: View>: View {
+    let title: String
+    let icon: String
+    var accessory: AnyView? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.inkSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                accessory
+            }
+            content
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .tileSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Stat tile contract: label · value · optional status · optional trend.
+struct StatTile: View {
+    let title: String
+    let icon: String
+    let value: String
+    var caption: String? = nil
+    var status: Theme.Status? = nil
+    var trend: [Double]? = nil
+    var trendMax: Double? = nil
+
+    var body: some View {
+        Card(title: title, icon: icon, accessory: status.map { AnyView(StatusBadge(status: $0)) }) {
+            Text(value)
+                .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+            if let caption {
+                Text(caption).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+            }
+            if let trend { Sparkline(values: trend, maxValue: trendMax).frame(height: 36) }
+        }
+        .accessibilityValue("\(value)\(caption.map { ", \($0)" } ?? "")")
+    }
+}
+
+/// Status never travels as colour alone: icon + label + colour.
+struct StatusBadge: View {
+    let status: Theme.Status
+    var body: some View {
+        Label(status.label, systemImage: status.symbol)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(status == .good ? Theme.inkSecondary : status.color)
+            .labelStyle(.titleAndIcon)
+            .accessibilityLabel("Status: \(status.label)")
+    }
+}
+
+/// Live trend chart (Swift Charts): 2 px line, ~10% wash, hairline grid,
+/// hover crosshair + tooltip. Single series → no legend; the tile title names it.
+struct Sparkline: View {
+    let values: [Double]
+    var maxValue: Double? = nil
+    /// Seconds between samples, for "Xs ago" in the tooltip.
+    var interval: Double = 2
+    var format: (Double) -> String = { String(format: "%.0f%%", $0 * 100) }
+    var showsAxis = false
+    var color: Color = Theme.trend
+    var fillOpacity: Double = 0.10
+    @State private var hoverIndex: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var points: [(i: Int, v: Double)] { values.enumerated().map { ($0.offset, $0.element) } }
+
+    var body: some View {
+        Chart {
+            ForEach(points, id: \.i) { p in
+                AreaMark(x: .value("Sample", p.i), y: .value("Value", p.v))
+                    .foregroundStyle(color.opacity(fillOpacity))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Sample", p.i), y: .value("Value", p.v))
+                    .foregroundStyle(color)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+            }
+            if let h = hoverIndex, values.indices.contains(h) {
+                RuleMark(x: .value("Sample", h)).foregroundStyle(Theme.baseline).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Sample", h), y: .value("Value", values[h]))
+                    .symbolSize(64)
+                    .foregroundStyle(color)
+                    .annotation(position: .top, alignment: .center, spacing: 6) {
+                        tooltip(h).fixedSize()
+                    }
+            } else if let last = values.indices.last {
+                PointMark(x: .value("Sample", last), y: .value("Value", values[last]))
+                    .symbolSize(40).foregroundStyle(color)
+            }
+        }
+        .chartXScale(domain: 0...max(values.count - 1, 1))
+        .chartYScale(domain: 0...max(maxValue ?? (values.max() ?? 1) * 1.1, 0.0001))
+        .chartXAxis(.hidden)
+        .chartYAxis {
+            if showsAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Theme.gridline)
+                    AxisValueLabel { if let d = v.as(Double.self) { Text(format(d)).font(.caption2).foregroundStyle(Theme.inkMuted) } }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let loc):
+                            let x = loc.x - geo[proxy.plotAreaFrame].origin.x
+                            if let i: Int = proxy.value(atX: x) { hoverIndex = min(max(i, 0), values.count - 1) }
+                        case .ended:
+                            hoverIndex = nil
+                        }
+                    }
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: values.count)
+        .accessibilityElement()
+        .accessibilityLabel("Trend")
+        .accessibilityValue(summary)
+    }
+
+    private func tooltip(_ i: Int) -> some View {
+        let ago = Double(values.count - 1 - i) * interval
+        return VStack(spacing: 1) {
+            Text(format(values[i])).font(.caption.weight(.semibold).monospacedDigit())
+            Text(ago < 1 ? "now" : "\(Format.duration(ago)) ago").font(.caption2).foregroundStyle(Theme.inkSecondary)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var summary: String {
+        guard let last = values.last, let lo = values.min(), let hi = values.max() else { return "No data" }
+        return "Now \(format(last)), range \(format(lo)) to \(format(hi))"
+    }
+}
+
+/// Meter: fill carries severity; the track is a lighter step of the same hue.
+struct UsageBar: View {
+    let fraction: Double
+    var height: CGFloat = 6
+
+    var body: some View {
+        let f = min(max(fraction, 0), 1)
+        let status = Theme.Status.forLoad(f)
+        let fill = status == .good ? Theme.trend : status.color
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(fill.opacity(0.18))
+                Capsule().fill(fill).frame(width: max(geo.size.width * f, f > 0 ? height : 0))
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel("Usage")
+        .accessibilityValue("\(Int(f * 100)) percent, \(status.label)")
+    }
+}
+
+/// Stacked breakdown bar with a legend (≥2 series → legend always present).
+/// Fixed categorical slots in order; 2 pt surface gap between segments.
+struct BreakdownBar: View {
+    struct Part: Identifiable { let name: String; let value: Double; var id: String { name } }
+    let parts: [Part]
+    var format: (Double) -> String
+
+    var body: some View {
+        let total = max(parts.reduce(0) { $0 + $1.value }, 0.0001)
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Theme.series[i % Theme.series.count])
+                            .frame(width: max((geo.size.width - CGFloat(parts.count - 1) * 2) * p.value / total, 0))
+                            .help("\(p.name): \(format(p.value))")
+                    }
+                }
+            }
+            .frame(height: 10)
+            HStack(spacing: 14) {
+                ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
+                    HStack(spacing: 5) {
+                        Circle().fill(Theme.series[i % Theme.series.count]).frame(width: 8, height: 8)
+                        Text(p.name).foregroundStyle(Theme.inkSecondary)
+                        Text(format(p.value)).monospacedDigit()
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Floating "live" pill for the toolbar: glass on macOS 26+, dims when the window is inactive.
+struct LivePill: View {
+    let text: String
+    @Environment(\.controlActiveState) private var active
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(active == .inactive ? Theme.inkMuted : Theme.Status.good.color).frame(width: 7, height: 7)
+            Text(text).font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .floatingGlass(in: Capsule())
+        .accessibilityLabel("Live: \(text)")
+    }
+}
+
+/// Empty / first-run state that explains what will appear and why.
+struct EmptyState: View {
+    let icon: String
+    let title: String
+    let message: String
+    var action: (String, () -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 36, weight: .light)).foregroundStyle(Theme.inkMuted)
+            Text(title).font(.headline)
+            Text(message).font(.callout).foregroundStyle(Theme.inkSecondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            if let action { Button(action.0, action: action.1).glassButtonStyle().padding(.top, 4) }
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Reference-app layout pieces
+
+/// Large page title with a one-line subtitle, as at the top of every page.
+struct PageHeader<Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 26, weight: .bold))
+                if let subtitle {
+                    Text(subtitle).font(.callout).foregroundStyle(Theme.inkSecondary).monospacedDigit()
+                }
+            }
+            Spacer(minLength: 16)
+            trailing
+        }
+    }
+}
+
+extension PageHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// Summary card: title + context on top, one large value, a chart in the
+/// metric's colour, and up to three labelled figures underneath.
+struct MetricCard: View {
+    let title: String
+    var context: String? = nil
+    var contextStatus: Theme.Status? = nil
+    let value: String
+    let metric: Theme.Metric
+    let values: [Double]
+    var maxValue: Double? = nil
+    var interval: Double = 2
+    var format: (Double) -> String = { String(format: "%.0f%%", $0 * 100) }
+    var filled = false
+    var footer: [(String, String)] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                if let s = contextStatus {
+                    Text(context ?? s.label).font(.caption.weight(.semibold))
+                        .foregroundStyle(s == .good ? Theme.brand : s.color)
+                } else if let context {
+                    Text(context).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                }
+            }
+            Text(value).font(.system(size: 30, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Sparkline(values: values, maxValue: maxValue, interval: interval, format: format,
+                      color: metric.color, fillOpacity: filled ? 0.35 : 0.10)
+                .frame(height: 64)
+            if !footer.isEmpty {
+                HStack(spacing: 18) {
+                    ForEach(footer, id: \.0) { label, v in
+                        HStack(spacing: 4) {
+                            Text(label).foregroundStyle(Theme.inkSecondary)
+                            Text(v).fontWeight(.semibold).monospacedDigit()
+                        }
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+            }
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+        .tileSurface()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+    }
+}
+
+/// Text tabs with an underline on the selected one (Installed | Startup, Network | CPU | …).
+struct UnderlineTabs<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var selection: T
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 20) {
+            ForEach(items, id: \.0) { item, title in
+                let on = item == selection
+                Button { selection = item } label: {
+                    VStack(spacing: 5) {
+                        Text(title).font(.callout.weight(on ? .semibold : .regular))
+                            .foregroundStyle(on ? Color.primary : Theme.inkSecondary)
+                        ZStack {
+                            Rectangle().fill(.clear).frame(height: 2)
+                            if on { Rectangle().fill(Color.primary).frame(height: 2).matchedGeometryEffect(id: "u", in: ns) }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: selection)
+    }
+}
+
+/// Pill filters (All | Apps | Background); the selected chip is filled.
+struct ChipPicker<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var selection: T
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { item, title in
+                let on = item == selection
+                Button { selection = item } label: {
+                    Text(title).font(.callout.weight(on ? .semibold : .regular))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .foregroundStyle(on ? Color.black : Theme.inkSecondary)
+                        .background(Capsule().fill(on ? Color.white : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+    }
+}
+
+/// Toolbar search button that opens quick search, styled as a field with a ⌘K hint.
+struct QuickSearchField: View {
+    var body: some View {
+        Button { Navigator.shared.showQuickSearch = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                Text("Search processes, disks, sensors").lineLimit(1)
+                Spacer(minLength: 12)
+                Text("⌘K").font(.caption.weight(.medium))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.tileBorder))
+            }
+            .foregroundStyle(Theme.inkSecondary)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .frame(width: 290)
+            .floatingGlass(in: Capsule(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .help("Quick search (⌘K)")
+    }
+}
+
+/// Inline filter field ("Filter by name, user or PID").
+struct FilterField: View {
+    let prompt: String
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Theme.inkMuted)
+            TextField(prompt, text: $text).textFieldStyle(.plain)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.inkMuted)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .frame(width: 240)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+    }
+}

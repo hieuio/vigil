@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vigil icon preview</title>
+<style>
+  :root { color-scheme: light dark; font-family: "SF Pro Text", system-ui, sans-serif; }
+  body { margin: 0; padding: 32px; background: #f2f2f7; color: #1c1c1e; }
+  body.dark { background: #1c1c1e; color: #f2f2f7; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+  p { margin: 0 0 28px; opacity: 0.65; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: end; margin-bottom: 40px; }
+  figure { margin: 0; text-align: center; }
+  figure img { display: block; image-rendering: -webkit-optimize-contrast; }
+  figcaption { margin-top: 8px; font-size: 12px; opacity: 0.55; }
+  .dock {
+    display: flex; gap: 18px; align-items: end; padding: 18px 28px 14px;
+    border-radius: 22px; background: rgba(255,255,255,0.55);
+    backdrop-filter: blur(24px); box-shadow: 0 8px 28px rgba(0,0,0,0.12);
+    width: max-content;
+  }
+  body.dark .dock { background: rgba(40,40,45,0.72); box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
+  .dock img { width: 56px; height: 56px; }
+  .toggles { display: flex; gap: 10px; margin-bottom: 28px; }
+  button {
+    border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer;
+    background: rgba(0,0,0,0.08); color: inherit; font: inherit;
+  }
+  body.dark button { background: rgba(255,255,255,0.12); }
+  button.active { background: #13985f; color: #fff; }
+  .mono img { filter: grayscale(1); }
+</style>
+</head>
+<body>
+  <h1>Vigil app icon</h1>
+  <p>Light / dark / mono references · 256 → 16 px · Dock mock</p>
+  <div class="toggles">
+    <button class="active" data-mode="light">Light</button>
+    <button data-mode="dark">Dark</button>
+    <button data-mode="mono">Mono</button>
+  </div>
+
+  <div class="row" id="sizes"></div>
+
+  <div class="dock">
+    <img id="dock" src="AppIcon.svg" alt="Vigil in Dock">
+  </div>
+
+<script>
+const sizes = [256, 128, 64, 32, 16];
+const srcs = { light: 'AppIcon.svg', dark: 'AppIcon-dark.svg', mono: 'AppIcon-mono.svg' };
+const sizesEl = document.getElementById('sizes');
+const dock = document.getElementById('dock');
+
+function render(mode) {
+  document.body.classList.toggle('dark', mode === 'dark');
+  document.body.classList.toggle('mono', mode === 'mono');
+  const src = srcs[mode];
+  sizesEl.innerHTML = sizes.map(s => `
+    <figure>
+      <img src="${src}" width="${s}" height="${s}" alt="${s}px">
+      <figcaption>${s}px</figcaption>
+    </figure>`).join('');
+  dock.src = src;
+  document.querySelectorAll('.toggles button').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+}
+
+document.querySelectorAll('.toggles button').forEach(b => {
+  b.addEventListener('click', () => render(b.dataset.mode));
+});
+render('light');
+</script>
+</body>
+</html>

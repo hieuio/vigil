@@ -1,0 +1,384 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import VigilShared
+
+/// Processes, laid out like the reference app: filter chips, a process-tree
+/// toggle and user menu in the header; a table split into collapsible
+/// "Applications" and "Background processes" sections; and an inspector on the
+/// right for the selected process.
+struct ProcessesView: View {
+    @EnvironmentObject var monitor: SystemMonitor
+    @ObservedObject private var nav = Navigator.shared
+    @ObservedObject private var helper = HelperClient.shared
+
+    @State private var filter: Filter = .all
+    @State private var owner = "All users"
+    @State private var tree = true
+    @State private var text = ""
+    @State private var selection: pid_t?
+    @State private var sort: SortKey = .memory
+    @State private var ascending = false
+    @State private var collapsed: Set<String> = []
+    @State private var confirmForceQuit: ProcessRow?
+    @State private var cpuTrail: [pid_t: [Double]] = [:]
+
+    enum Filter: String, CaseIterable { case all = "All", apps = "Apps", background = "Background" }
+    enum SortKey { case name, pid, user, cpu, memory, threads, power }
+
+    var body: some View {
+        HSplitView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                table
+            }
+            .padding(.horizontal, 24).padding(.top, 20)
+            .frame(minWidth: 620)
+
+            if let row = selectedRow {
+                ProcessInspector(row: row, trail: cpuTrail[row.pid] ?? [],
+                                 totalMemory: monitor.memory.total, coreCount: monitor.cores.count,
+                                 parentName: monitor.processes.first { $0.pid == row.ppid }?.name,
+                                 onForceQuit: { confirmForceQuit = row })
+                    .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
+            }
+        }
+        .onAppear { if let pid = nav.focusPID { selection = pid; nav.focusPID = nil } }
+        .onChange(of: monitor.processes.count) { _ in recordTrail() }
+        .onReceive(monitor.objectWillChange) { _ in recordTrail() }
+        .alert("Force quit \(confirmForceQuit?.name ?? "")?", isPresented: Binding(
+            get: { confirmForceQuit != nil }, set: { if !$0 { confirmForceQuit = nil } })) {
+            Button(L("Force Quit"), role: .destructive) {
+                if let row = confirmForceQuit { ProcessActions.forceQuit(row.pid) }
+            }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text("Unsaved changes in this process will be lost.")
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PageHeader(title: L("Processes"),
+                       subtitle: "\(monitor.processes.count.formatted()) processes · \(monitor.threadCount.formatted()) threads")
+            HStack(spacing: 10) {
+                ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) }, selection: $filter)
+                Button { tree.toggle() } label: {
+                    Label("Process tree", systemImage: "list.bullet.indent")
+                        .foregroundStyle(tree ? Theme.brand : Theme.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                Menu(owner) {
+                    ForEach(owners, id: \.self) { o in Button(o) { owner = o } }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                if !helper.isEnabled {
+                    Image(systemName: "lock").foregroundStyle(Theme.inkMuted)
+                        .help("Other users' processes show partial data. Turn on the helper in Settings › Privacy.")
+                }
+                FilterField(prompt: "Filter by name, user or PID", text: $text)
+            }
+        }
+    }
+
+    private var owners: [String] { ["All users"] + Array(Set(monitor.processes.map(\.user))).sorted() }
+
+    // MARK: Data
+
+    private var filtered: [ProcessRow] {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        return monitor.processes.filter { r in
+            (owner == "All users" || r.user == owner)
+                && (q.isEmpty || r.name.localizedCaseInsensitiveContains(q) || r.user.localizedCaseInsensitiveContains(q) || "\(r.pid)" == q)
+        }
+    }
+
+    private func sorted(_ rows: [ProcessRow]) -> [ProcessRow] {
+        let s = rows.sorted { a, b in
+            switch sort {
+            case .name: return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            case .pid: return a.pid < b.pid
+            case .user: return a.user < b.user
+            case .cpu: return a.cpu < b.cpu
+            case .memory: return a.memory < b.memory
+            case .threads: return a.threads < b.threads
+            case .power: return a.watts < b.watts
+            }
+        }
+        return ascending ? s : s.reversed()
+    }
+
+    /// Flattened (row, depth) list; in tree mode children follow their parent, indented.
+    private func layout(_ rows: [ProcessRow]) -> [(ProcessRow, Int)] {
+        guard tree else { return sorted(rows).map { ($0, 0) } }
+        let pids = Set(rows.map(\.pid))
+        let kids = Dictionary(grouping: rows, by: \.ppid)
+        var out: [(ProcessRow, Int)] = []
+        func walk(_ r: ProcessRow, _ d: Int) {
+            out.append((r, d))
+            for c in sorted((kids[r.pid] ?? []).filter { $0.pid != r.pid }) { walk(c, d + 1) }
+        }
+        for root in sorted(rows.filter { !pids.contains($0.ppid) || $0.ppid == $0.pid }) { walk(root, 0) }
+        return out
+    }
+
+    private var sections: [(String, [(ProcessRow, Int)])] {
+        let rows = filtered
+        var out: [(String, [(ProcessRow, Int)])] = []
+        if filter != .background { out.append(("Applications", layout(rows.filter(\.isApp)))) }
+        if filter != .apps { out.append(("Background processes", layout(rows.filter { !$0.isApp }))) }
+        return out
+    }
+
+    private var selectedRow: ProcessRow? { selection.flatMap { id in monitor.processes.first { $0.pid == id } } }
+
+    private func recordTrail() {
+        // Short CPU history per process for the inspector's sparkline.
+        var next: [pid_t: [Double]] = [:]
+        for r in monitor.processes {
+            var t = cpuTrail[r.pid] ?? []
+            t.append(r.cpu / 100)
+            if t.count > 60 { t.removeFirst(t.count - 60) }
+            next[r.pid] = t
+        }
+        cpuTrail = next
+    }
+
+    // MARK: Table
+
+    private var table: some View {
+        VStack(spacing: 0) {
+            columnHeader
+            Divider()
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    ForEach(sections, id: \.0) { title, rows in
+                        Section {
+                            if !collapsed.contains(title) {
+                                ForEach(rows, id: \.0.pid) { row, depth in
+                                    ProcessTableRow(row: row, depth: depth, selected: selection == row.pid)
+                                        .onTapGesture { selection = row.pid }
+                                        .contextMenu { actions(for: row) }
+                                }
+                            }
+                        } header: {
+                            sectionHeader(title, count: rows.count)
+                        }
+                    }
+                }
+            }
+        }
+        .tileSurface()
+    }
+
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        Button {
+            if collapsed.contains(title) { collapsed.remove(title) } else { collapsed.insert(title) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(collapsed.contains(title) ? 0 : 90))
+                Text(title).font(.callout.weight(.semibold))
+                Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Theme.tile)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var columnHeader: some View {
+        HStack(spacing: 0) {
+            sortHeader("Name", .name).frame(maxWidth: .infinity, alignment: .leading)
+            sortHeader("PID", .pid).frame(width: 64, alignment: .trailing)
+            sortHeader("User", .user).frame(width: 90, alignment: .leading).padding(.leading, 14)
+            sortHeader("CPU", .cpu).frame(width: 110, alignment: .leading)
+            sortHeader("Memory", .memory).frame(width: 90, alignment: .trailing)
+            sortHeader("Threads", .threads).frame(width: 70, alignment: .trailing)
+            sortHeader("Power draw", .power).frame(width: 96, alignment: .trailing)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(Theme.inkSecondary)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func sortHeader(_ title: String, _ key: SortKey) -> some View {
+        Button {
+            if sort == key { ascending.toggle() } else { sort = key; ascending = key == .name || key == .user || key == .pid }
+        } label: {
+            HStack(spacing: 3) {
+                Text(title)
+                if sort == key { Image(systemName: ascending ? "chevron.up" : "chevron.down").font(.caption2) }
+            }
+            .foregroundStyle(sort == key ? Color.primary : Theme.inkSecondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func actions(for row: ProcessRow) -> some View {
+        Button(L("Quit")) { ProcessActions.quit(row.pid) }
+        Button(L("Force Quit") + "…") { confirmForceQuit = row }
+        Button("Quit Process Tree") { ProcessActions.quitTree(row.pid, in: monitor.processes) }
+        Divider()
+        if row.isStopped {
+            Button(L("Resume")) { ProcessActions.resume(row.pid) }
+        } else {
+            Button(L("Pause")) { ProcessActions.pause(row.pid) }
+        }
+        Menu("Send Signal") {
+            ForEach([("SIGHUP", SIGHUP), ("SIGINT", SIGINT), ("SIGTERM", SIGTERM),
+                     ("SIGUSR1", SIGUSR1), ("SIGUSR2", SIGUSR2)], id: \.0) { name, sig in
+                Button(name) { ProcessActions.send(sig, to: row.pid) }
+            }
+        }
+        Menu("Priority") {
+            Button("High (-10)") { ProcessActions.setPriority(-10, for: row.pid) }
+            Button("Normal (0)") { ProcessActions.setPriority(0, for: row.pid) }
+            Button("Low (10)") { ProcessActions.setPriority(10, for: row.pid) }
+        }
+        Divider()
+        Button("Sample Process") { ProcessActions.sample(row.pid) }
+        if let bundle = row.appBundlePath { Button("Show App Details") { nav.showDetails(forBundlePath: bundle) } }
+        if !row.path.isEmpty {
+            Button("Reveal in Finder") { NSWorkspace.shared.selectFile(row.path, inFileViewerRootedAtPath: "") }
+        }
+    }
+}
+
+/// One table row. CPU carries a small bar like the reference app.
+struct ProcessTableRow: View {
+    let row: ProcessRow
+    let depth: Int
+    let selected: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(nsImage: processIcon(row)).resizable().frame(width: 18, height: 18)
+                Text(row.name).lineLimit(1)
+                if row.isStopped { Image(systemName: "pause.circle.fill").foregroundStyle(Theme.Status.warning.color).help("Paused") }
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(row.pid)").foregroundStyle(Theme.inkSecondary).frame(width: 64, alignment: .trailing)
+            Text(row.user).foregroundStyle(Theme.inkSecondary).lineLimit(1).frame(width: 90, alignment: .leading).padding(.leading, 14)
+            HStack(spacing: 6) {
+                if row.noAccess {
+                    Text("No access").foregroundStyle(Theme.inkMuted)
+                } else {
+                    BarTrack(fraction: min(row.cpu / 100, 1), color: Theme.Metric.cpu.color).frame(width: 40)
+                    Text(String(format: "%.1f%%", row.cpu))
+                }
+            }
+            .frame(width: 110, alignment: .leading)
+            Text(row.noAccess ? "No access" : Format.bytes(row.memory))
+                .foregroundStyle(row.noAccess ? Theme.inkMuted : Color.primary)
+                .frame(width: 90, alignment: .trailing)
+            Text(row.noAccess ? "—" : "\(row.threads)").frame(width: 70, alignment: .trailing)
+            Text(row.noAccess ? "—" : Format.milliwatts(row.watts)).frame(width: 96, alignment: .trailing)
+        }
+        .font(.callout.monospacedDigit())
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(selected ? Theme.brand.opacity(0.28) : hovering ? Color.primary.opacity(0.04) : .clear)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+func processIcon(_ row: ProcessRow) -> NSImage {
+    if let app = NSRunningApplication(processIdentifier: row.pid), let icon = app.icon { return icon }
+    if let bundle = row.appBundlePath { return NSWorkspace.shared.icon(forFile: bundle) }
+    return NSWorkspace.shared.icon(for: .unixExecutable)
+}
+
+/// Right-hand panel for the selected process.
+struct ProcessInspector: View {
+    let row: ProcessRow
+    let trail: [Double]
+    let totalMemory: UInt64
+    let coreCount: Int
+    let parentName: String?
+    let onForceQuit: () -> Void
+    @ObservedObject private var nav = Navigator.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Image(nsImage: processIcon(row)).resizable().frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name).font(.title3.weight(.semibold)).lineLimit(1)
+                        Text("PID \(row.pid) · \(row.user)").font(.caption).foregroundStyle(Theme.inkSecondary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    Button("Sample") { ProcessActions.sample(row.pid) }
+                    Button(L("Quit")) { ProcessActions.quit(row.pid) }
+                    Button(L("Force Quit"), role: .destructive, action: onForceQuit)
+                        .tint(Theme.Status.critical.color)
+                }
+                .glassButtonStyle()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("CPU").foregroundStyle(Theme.inkSecondary)
+                        Text(String(format: "%.1f%%", row.cpu)).font(.title2.weight(.semibold).monospacedDigit())
+                    }
+                    Sparkline(values: trail, maxValue: max((trail.max() ?? 0) * 1.2, 0.05),
+                              format: { String(format: "%.1f%%", $0 * 100) }, color: Theme.Metric.cpu.color)
+                        .frame(height: 56)
+                }
+
+                Divider()
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                    fact("Status", row.status)
+                    fact("Memory", Format.bytes(row.memory))
+                    fact("Threads", "\(row.threads)")
+                    fact("Power draw", Format.milliwatts(row.watts))
+                    fact("Parent", parentName.map { "\($0) (\(row.ppid))" } ?? "\(row.ppid)")
+                    fact("User", "\(row.user) (UID \(row.uid))")
+                    fact("Started", row.started == .distantPast ? "—" : row.started.formatted(date: .numeric, time: .shortened))
+                    fact("Uptime", row.started == .distantPast ? "—" : Format.clock(Date().timeIntervalSince(row.started)))
+                    fact("CPU time", Format.cpuTime(row.cpuTimeSeconds))
+                    fact("CPU share", String(format: "%.2f %% of total", row.cpu / Double(max(coreCount, 1))))
+                    fact("RAM share", totalMemory > 0 ? String(format: "%.2f %%", Double(row.memory) / Double(totalMemory) * 100) : "—")
+                    GridRow {
+                        Text("Path").foregroundStyle(Theme.inkSecondary)
+                        Text(row.path.isEmpty ? "—" : row.path).lineLimit(1).truncationMode(.middle).help(row.path)
+                    }
+                }
+                .font(.callout)
+
+                Divider()
+                HStack(spacing: 16) {
+                    if !row.path.isEmpty {
+                        Button("Reveal in Finder") { NSWorkspace.shared.selectFile(row.path, inFileViewerRootedAtPath: "") }
+                    }
+                    if let b = row.appBundlePath {
+                        Button("Show App Details") { nav.showDetails(forBundlePath: b) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.brand)
+            }
+            .padding(18)
+        }
+        .background(Theme.tile)
+    }
+
+    private func fact(_ k: String, _ v: String) -> some View {
+        GridRow {
+            Text(k).foregroundStyle(Theme.inkSecondary)
+            Text(v).monospacedDigit().lineLimit(1)
+        }
+    }
+}

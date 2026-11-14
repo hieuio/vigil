@@ -1,0 +1,63 @@
+# Swift Package Manager / Xcode
+.build/
+.swiftpm/
+Package.resolved
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.hmap
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# Built app + local icon render intermediates
+Vigil/build/
+**/build/icon/
+
+# Keep the shipping icon; ignore regenerated iconset scratch
+Vigil/build/icon/AppIcon.iconset/
+
+# Playgrounds / fastlane
+timeline.xctimeline
+playground.xcworkspace
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Editors / agents
+.idea/
+.vscode/
+.cursor/
+.claude/
+*.swp
+*~
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.mobileprovision
+
+# Local scratch
+artifacts/
+*.profraw

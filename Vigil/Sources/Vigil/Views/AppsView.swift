@@ -1,0 +1,195 @@
+import AppKit
+import SwiftUI
+
+/// Apps, laid out like the reference app: large title with "N of N apps · size",
+/// Installed | Startup underline tabs, a filter field and Refresh, then the table.
+struct AppsView: View {
+    @ObservedObject private var catalog = AppCatalog.shared
+    @ObservedObject private var nav = Navigator.shared
+    @ObservedObject private var helper = HelperClient.shared
+    @State private var search = ""
+    @State private var tab: Tab = .installed
+    @State private var selection: InstalledApp.ID?
+    @State private var sortOrder = [KeyPathComparator(\InstalledApp.name)]
+    @State private var confirmUninstall: InstalledApp?
+    @State private var error: String?
+
+    enum Tab: String, CaseIterable, Identifiable {
+        case installed = "Installed", startup = "Startup"
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(title: L("Apps"), subtitle: subtitle)
+            UnderlineTabs(items: Tab.allCases.map { ($0, L($0.rawValue)) }, selection: $tab)
+            HStack(spacing: 10) {
+                FilterField(prompt: tab == .installed ? L("Filter apps") : "Filter startup items", text: $search)
+                Button { catalog.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .glassButtonStyle()
+                    .disabled(catalog.loading)
+                if catalog.loading { ProgressView().controlSize(.small) }
+                Spacer()
+            }
+
+            switch tab {
+            case .installed: installed.tileSurface()
+            case .startup: StartupItemsList(search: search).tileSurface()
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
+        .onAppear { catalog.loadIfNeeded() }
+        .alert("Move \(confirmUninstall?.name ?? "") to the Trash?", isPresented: Binding(
+            get: { confirmUninstall != nil }, set: { if !$0 { confirmUninstall = nil } })) {
+            Button(L("Move to Trash"), role: .destructive) { uninstall() }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text("The app and its support files, caches, and preferences will be moved to the Trash.")
+        }
+        .alert("Couldn't uninstall", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") {}
+        } message: { Text(error ?? "") }
+    }
+
+    private var subtitle: String {
+        if tab == .startup {
+            let on = catalog.startupItems.filter(\.isEnabled).count
+            return "\(catalog.startupItems.count) items · \(on) on"
+        }
+        let size = rows.reduce(Int64(0)) { $0 + $1.size }
+        return "\(rows.count) of \(catalog.apps.count) apps · \(Format.bytes(size))"
+    }
+
+    private var rows: [InstalledApp] {
+        catalog.apps.filter {
+            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.developer.localizedCaseInsensitiveContains(search)
+        }
+        .sorted(using: sortOrder)
+    }
+
+    private var installed: some View {
+        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name) { app in
+                HStack(spacing: 8) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable().frame(width: 20, height: 20)
+                    Text(app.name)
+                }
+            }
+            .width(min: 180, ideal: 240)
+            TableColumn("Version", value: \.version) { Text($0.version).monospacedDigit() }.width(90)
+            TableColumn("Source", value: \.developer) { Text($0.developer).lineLimit(1).truncationMode(.tail) }
+                .width(min: 120, ideal: 200)
+            TableColumn("Last opened", value: \.lastOpenedSort) { app in
+                Text(app.lastOpened.map { $0.formatted(date: .numeric, time: .shortened) } ?? "—")
+                    .monospacedDigit().foregroundStyle(app.lastOpened == nil ? Theme.inkMuted : Color.primary)
+            }
+            .width(130)
+            TableColumn("Size", value: \.size) { Text(Format.bytes($0.size)).monospacedDigit() }.width(90)
+        }
+        .contextMenu(forSelectionType: InstalledApp.ID.self) { ids in
+            if let id = ids.first, let app = catalog.apps.first(where: { $0.id == id }) {
+                Button("Show Details") { nav.detailApp = app }
+                Button("Open") { NSWorkspace.shared.open(app.url) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+                if app.source != "System" {
+                    Divider()
+                    Button(L("Uninstall…")) { confirmUninstall = app }
+                }
+            }
+        } primaryAction: { ids in
+            if let id = ids.first, let app = catalog.apps.first(where: { $0.id == id }) { nav.detailApp = app }
+        }
+    }
+
+    private func uninstall() {
+        guard let app = confirmUninstall else { return }
+        do {
+            try InstalledAppsScanner.uninstall(app)
+            catalog.removeApp(app)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct StartupItemsList: View {
+    let search: String
+    @ObservedObject private var catalog = AppCatalog.shared
+    @ObservedObject private var nav = Navigator.shared
+    @ObservedObject private var helper = HelperClient.shared
+    @State private var failed: String?
+
+    private var grouped: [(StartupItem.Kind, [StartupItem])] {
+        let items = catalog.startupItems.filter {
+            search.isEmpty || $0.label.localizedCaseInsensitiveContains(search)
+                || ($0.appName?.localizedCaseInsensitiveContains(search) ?? false)
+        }
+        return StartupItem.Kind.allCases.compactMap { kind in
+            let list = items.filter { $0.kind == kind }
+            return list.isEmpty ? nil : (kind, list)
+        }
+    }
+
+    var body: some View {
+        List {
+            if !helper.isEnabled {
+                Label("Turn on the privileged helper in Settings to switch launch daemons on or off.",
+                      systemImage: "lock").foregroundStyle(.secondary)
+            }
+            ForEach(grouped, id: \.0) { kind, items in
+                Section(kind.rawValue) {
+                    ForEach(items) { item in row(item) }
+                }
+            }
+        }
+        .alert("Couldn't change startup item", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
+            Button("OK") {}
+        } message: { Text(failed ?? "") }
+    }
+
+    private func row(_ item: StartupItem) -> some View {
+        HStack {
+            if let app = item.appPath {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app)).resizable().frame(width: 20, height: 20)
+            } else {
+                Image(systemName: "gearshape").frame(width: 20)
+            }
+            VStack(alignment: .leading) {
+                Text(item.label).lineLimit(1)
+                HStack(spacing: 4) {
+                    if let name = item.appName, let path = item.appPath {
+                        Button(name) { nav.showDetails(forBundlePath: path) }.buttonStyle(.link)
+                    } else {
+                        Text("Unknown app")
+                    }
+                    if let program = item.program { Text("· \(program)").lineLimit(1).truncationMode(.middle) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let path = item.path {
+                Button { NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "") } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.borderless)
+            }
+            Toggle("", isOn: Binding(get: { item.isEnabled }, set: { on in toggle(item, on) }))
+                .toggleStyle(.switch).labelsHidden()
+                .disabled(!item.canToggle)
+                .help(item.canToggle ? "" : item.kind == .daemon ? "Needs the privileged helper"
+                      : "Manage this in System Settings › General › Login Items & Extensions")
+        }
+    }
+
+    private func toggle(_ item: StartupItem, _ on: Bool) {
+        StartupItemsScanner.setEnabled(item, on) { ok in
+            if ok {
+                var updated = item
+                updated.isEnabled = on
+                catalog.update(updated)
+            } else {
+                failed = "\(item.label) couldn't be \(on ? "enabled" : "disabled")."
+            }
+        }
+    }
+}

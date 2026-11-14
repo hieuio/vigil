@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// Non-observing handle so the shell can call into the monitor without
+/// rebuilding the sidebar on every sample tick.
+private struct SystemMonitorRefKey: EnvironmentKey {
+    static let defaultValue: SystemMonitor? = nil
+}
+extension EnvironmentValues {
+    var systemMonitorRef: SystemMonitor? {
+        get { self[SystemMonitorRefKey.self] }
+        set { self[SystemMonitorRefKey.self] = newValue }
+    }
+}
+
+struct ContentView: View {
+    /// Intentionally not `@EnvironmentObject` — observing the monitor here
+    /// rebuilt the whole split view (sidebar + charts) on every sample and froze the UI.
+    @Environment(\.systemMonitorRef) private var monitor
+    @ObservedObject private var nav = Navigator.shared
+    @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var loc = Localizer.shared
+    @ObservedObject private var license = LicenseManager.shared
+
+    var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
+                    // Brand row, then pages in the user's order (Settings › Sidebar).
+                    HStack(spacing: 8) {
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                            .font(.title3).foregroundStyle(Theme.brand)
+                        Text("Vigil").font(.headline)
+                    }
+                    .padding(.vertical, 6)
+                    .notSelectable()
+
+                    ForEach(prefs.visiblePages) { p in
+                        HStack {
+                            Label {
+                                Text(p.title)
+                            } icon: {
+                                Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
+                            }
+                            Spacer()
+                            if p == .processes { ProcessCountBadge() }
+                        }
+                        .tag(p)
+                    }
+                    .onMove { from, to in
+                        var visible = prefs.visiblePages
+                        visible.move(fromOffsets: from, toOffset: to)
+                        prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
+                    }
+                }
+                .listStyle(.sidebar)
+                .accentColor(Theme.brand)
+                .contextMenu(forSelectionType: Page.self) { pages in
+                    if let p = pages.first {
+                        Button("Move Up") { prefs.move(p, by: -1) }
+                        Button("Move Down") { prefs.move(p, by: 1) }
+                        Button("Hide from Sidebar") { prefs.setHidden(p, true) }
+                    }
+                }
+
+                licenseBadge
+                Button(action: openSettings) {
+                    Label(L("Settings"), systemImage: "gearshape")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.inkSecondary)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+        } detail: {
+            page(nav.page)
+                .navigationTitle(nav.page.title)
+                .hideToolbarTitle()   // the page draws its own large title
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) { QuickSearchField() }
+                }
+                .disabled(!license.isUnlocked && nav.page != .summary)
+                .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
+        }
+        .sheet(item: $nav.detailApp) { app in AppDetailView(app: app) }
+        .sheet(isPresented: $nav.showQuickSearch) { QuickSearchView() }
+        .onAppear { applyPageNeeds(nav.page) }
+        .onChange(of: nav.page) { applyPageNeeds($0) }
+        .background(shortcuts)
+    }
+
+    private func openSettings() {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    @ViewBuilder private func page(_ p: Page) -> some View {
+        switch p {
+        case .summary: SummaryView()
+        case .performance: PerformanceView()
+        case .processes: ProcessesView()
+        case .apps: AppsView()
+        case .bluetooth: BluetoothView()
+        case .cleanup: CleanupView()
+        case .diskSpace: DiskSpaceView()
+        }
+    }
+
+    private func applyPageNeeds(_ p: Page) {
+        monitor?.wantsProcesses = p.needsProcesses
+        monitor?.wantsSensors = p.needsSensors
+    }
+
+    /// Tiny observer so only the badge redraws when process count changes.
+    private struct ProcessCountBadge: View {
+        @EnvironmentObject var monitor: SystemMonitor
+        var body: some View {
+            if !monitor.processes.isEmpty {
+                Text("\(monitor.processes.count)")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+            }
+        }
+    }
+
+    /// ⌘K quick search and ⌥⌘↑/↓ to reorder the selected sidebar page.
+    private var shortcuts: some View {
+        Group {
+            Button("") { nav.showQuickSearch = true }.keyboardShortcut("k", modifiers: .command)
+            Button("") { nav.showQuickSearch = true }.keyboardShortcut("f", modifiers: .command)
+            Button("") { prefs.move(nav.page, by: -1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            Button("") { prefs.move(nav.page, by: 1) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var licenseBadge: some View {
+        switch license.state {
+        case .trial(let days):
+            Text("Trial · \(days) days left").font(.caption).foregroundStyle(.secondary).padding(8)
+        case .offlineGrace(let days):
+            Text("Offline · license check needed in \(days) days").font(.caption).foregroundStyle(.orange).padding(8)
+        case .expired:
+            Text("Trial ended").font(.caption).foregroundStyle(.red).padding(8)
+        case .licensed:
+            EmptyView()
+        }
+    }
+}
+
+struct LicenseWall: View {
+    @ObservedObject private var license = LicenseManager.shared
+    @State private var key = ""
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "lock").font(.largeTitle)
+            Text("Your trial has ended").font(.title2)
+            Text("Enter a license key to keep using every page. Summary stays free.")
+                .foregroundStyle(.secondary)
+            HStack {
+                TextField("License key", text: $key).textFieldStyle(.roundedBorder).frame(width: 260)
+                Button("Activate") { license.activate(key: key) }.disabled(key.isEmpty || license.busy)
+            }
+            if let e = license.lastError { Text(e).foregroundStyle(.red).font(.caption) }
+        }
+        .padding(30)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}

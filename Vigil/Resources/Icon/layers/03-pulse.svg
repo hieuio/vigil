@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Front group: the pulse line and catchlight. Keep opaque; this is the recognition anchor in Mono. -->
+  <path d="M370 512 H418 L452 458 L496 590 L538 404 L578 560 L606 512 H654" fill="none" stroke="#ffffff"
+        stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="598" cy="448" r="16" fill="#ffffff"/>
+</svg>
