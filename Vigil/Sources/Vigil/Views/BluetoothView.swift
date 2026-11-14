@@ -35,6 +35,7 @@ struct BluetoothView: View {
             .padding(24)
         }
         .onAppear { bt.refresh() }
+        .aiContext(.bluetooth) { AISnapshot.bluetooth(bt) }
         .onDisappear { bt.stopScan() }
         .alert("Forget \(confirmForget?.name ?? "")?", isPresented: Binding(
             get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } })) {

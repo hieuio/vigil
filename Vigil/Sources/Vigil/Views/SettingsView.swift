@@ -11,6 +11,7 @@ struct SettingsView: View {
             AppearanceSettings().tabItem { Label(L("Appearance"), systemImage: "paintpalette") }
             SidebarSettings().tabItem { Label(L("Sidebar"), systemImage: "sidebar.left") }
             PrivacySettings().tabItem { Label(L("Privacy"), systemImage: "hand.raised") }
+            AISettings().tabItem { Label("AI", systemImage: "sparkles") }
             PermissionsSettings().tabItem { Label(L("Permissions"), systemImage: "lock.shield") }
             LicenseSettings().tabItem { Label(L("License"), systemImage: "key") }
             UpdateSettings().tabItem { Label(L("Updates"), systemImage: "arrow.down.circle") }
@@ -128,7 +129,7 @@ private struct PrivacySettings: View {
     var body: some View {
         Form {
             Section {
-                Text("Monitoring data never leaves your Mac. Vigil only connects to the internet to check your license and, at most once a day, for updates.")
+                Text("Monitoring data never leaves your Mac. Vigil only connects to the internet to check your license and, at most once a day, for updates. Ask AI sends a page summary only when you ask, and only to the agent you choose in the AI tab.")
                     .font(.caption)
             }
             Section(L("History")) {
@@ -159,6 +160,74 @@ private struct PrivacySettings: View {
         .alert("Delete all saved history?", isPresented: $confirmClear) {
             Button("Delete", role: .destructive) { HistoryStore.shared.clearAll() }
             Button(L("Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+private struct AISettings: View {
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var found: [AIAgentKind: String] = [:]
+    @State private var checking = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Ask AI on every page (⌘J)", isOn: $prefs.aiEnabled)
+                Text("Ask AI sends a text summary of the page you're on to an AI agent already installed on your Mac and shows its recommendations. It runs only when you ask, in read-only mode, in an empty folder, and Vigil never runs what it suggests.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Agent") {
+                Picker("Use", selection: Binding(get: { prefs.aiAgentKind }, set: { prefs.aiAgentKind = $0 })) {
+                    ForEach(AIAgentKind.allCases) { Text($0.title).tag($0) }
+                }
+                ForEach(AIAgentKind.allCases.filter { $0 != .custom }) { k in
+                    LabeledContent(k.title) {
+                        if checking {
+                            ProgressView().controlSize(.small)
+                        } else if let path = found[k] {
+                            Label(path, systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.Status.good.color).lineLimit(1).truncationMode(.head)
+                        } else {
+                            Text(k.installHint).foregroundStyle(.secondary).font(.caption)
+                        }
+                    }
+                }
+                Button("Look Again") { refresh(reset: true) }
+            }
+            if prefs.aiAgentKind == .ollama {
+                Section("Ollama") {
+                    TextField("Model", text: $prefs.aiOllamaModel, prompt: Text("llama3.2"))
+                    Text("Runs entirely on this Mac. Use any model you've pulled; `ollama list` shows them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if prefs.aiAgentKind == .custom {
+                Section("Custom command") {
+                    TextField("Command", text: $prefs.aiCustomCommand, prompt: Text("llm -m gpt-4o-mini"))
+                        .font(.body.monospaced())
+                    Text("Run with your login shell. Vigil writes the prompt to its standard input and shows what it prints.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section(L("Privacy")) {
+                Toggle("Hide my user name, home folder and Mac name", isOn: $prefs.aiRedact)
+                Text(prefs.aiAgentKind.staysOnMac
+                     ? "Ollama keeps everything on this Mac."
+                     : "\(prefs.aiAgentKind.title) sends the summary to its AI provider under your own account and that provider's data policy. Use Ollama to keep it on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { refresh(reset: false) }
+    }
+
+    private func refresh(reset: Bool) {
+        checking = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            if reset { AgentLocator.resetCache() }
+            var out: [AIAgentKind: String] = [:]
+            for k in AIAgentKind.allCases where k != .custom { out[k] = AgentLocator.path(for: k) }
+            DispatchQueue.main.async { found = out; checking = false }
         }
     }
 }

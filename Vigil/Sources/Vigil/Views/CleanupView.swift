@@ -41,6 +41,7 @@ struct CleanupView: View {
             }
         }
         .onAppear { catalog.loadIfNeeded() }
+        .aiContext(.cleanup) { AISnapshot.cleanup(items, selected: selected, scanned: !items.isEmpty || result != nil) }
         .alert("Clean \(selectedItems.count) items?", isPresented: $confirm) {
             if !blockers.isEmpty {
                 Button("Quit Apps and Clean") {

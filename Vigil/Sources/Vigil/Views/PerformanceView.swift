@@ -38,6 +38,7 @@ struct PerformanceView: View {
                 .help("How much history the charts show")
             }
         }
+        .aiContext(.performance) { AISnapshot.performance(monitor, focus: String(describing: device)) }
         .onAppear {
             if nav.focusVolume != nil, let d = monitor.diskIO.first { device = .disk(d.name) }
             nav.focusVolume = nil

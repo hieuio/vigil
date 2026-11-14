@@ -33,6 +33,23 @@ final class Preferences: ObservableObject {
     /// here caused a SwiftUI update loop that hung the app.
     @AppStorage("showMenuBarItem") var showMenuBarItem = true
 
+    // MARK: Ask AI
+
+    @AppStorage("aiEnabled") var aiEnabled = true { willSet { objectWillChange.send() } }
+    /// Empty means "first installed agent".
+    @AppStorage("aiAgent") private var aiAgentRaw = "" { willSet { objectWillChange.send() } }
+    @AppStorage("aiOllamaModel") var aiOllamaModel = "llama3.2" { willSet { objectWillChange.send() } }
+    @AppStorage("aiCustomCommand") var aiCustomCommand = "" { willSet { objectWillChange.send() } }
+    @AppStorage("aiRedact") var aiRedact = true { willSet { objectWillChange.send() } }
+
+    var aiAgentKind: AIAgentKind {
+        get {
+            if let k = AIAgentKind(rawValue: aiAgentRaw) { return k }
+            return AIAgentKind.allCases.first { $0 != .custom && AgentLocator.path(for: $0) != nil } ?? .claude
+        }
+        set { aiAgentRaw = newValue.rawValue }
+    }
+
     // MARK: Accent colour
 
     var accent: Color? {

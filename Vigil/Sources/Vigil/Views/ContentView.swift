@@ -78,6 +78,7 @@ struct ContentView: View {
                 .navigationTitle(nav.page.title)
                 .hideToolbarTitle()   // the page draws its own large title
                 .toolbar {
+                    ToolbarItem(placement: .primaryAction) { AskAIButton(page: nav.page) }
                     ToolbarItem(placement: .primaryAction) { QuickSearchField() }
                 }
                 .disabled(!license.isUnlocked && nav.page != .summary)

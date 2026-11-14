@@ -33,6 +33,7 @@ struct SummaryView: View {
             .padding(24)
         }
         .onAppear(perform: loadRanking)
+        .aiContext(.summary) { [monitor] in AISnapshot.summary(monitor) }
         .onChange(of: metric) { _ in loadRanking() }
         .onChange(of: range) { _ in loadRanking() }
     }

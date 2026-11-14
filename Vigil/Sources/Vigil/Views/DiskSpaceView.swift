@@ -46,6 +46,7 @@ struct DiskSpaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .aiContext(.diskSpace) { AISnapshot.diskSpace(root: root, current: current, volumes: monitor.volumes) }
         .alert("Move \(selected.count) items to the Trash?", isPresented: $confirmTrash) {
             Button(L("Move to Trash"), role: .destructive, action: trashSelected)
             Button(L("Cancel"), role: .cancel) {}

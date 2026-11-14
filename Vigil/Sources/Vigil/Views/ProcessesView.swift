@@ -44,6 +44,7 @@ struct ProcessesView: View {
             }
         }
         .onAppear { if let pid = nav.focusPID { selection = pid; nav.focusPID = nil } }
+        .aiContext(.processes) { AISnapshot.processes(monitor, selected: selection) }
         .onChange(of: monitor.processes.count) { _ in recordTrail() }
         .onReceive(monitor.objectWillChange) { _ in recordTrail() }
         .alert("Force quit \(confirmForceQuit?.name ?? "")?", isPresented: Binding(

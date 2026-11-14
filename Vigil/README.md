@@ -50,9 +50,25 @@ Generate keys with `swift scripts/SignTool.swift keygen`. The same tool signs up
 | Bluetooth | Paired devices with type, signal bars, battery; connect, disconnect, rename, forget (with only-keyboard warning). Scan nearby for Classic and Low Energy devices; pair Classic |
 | Cleanup | App, browser and package caches; project build folders (only beside their project file, never Git-tracked or holding a repo or key); leftovers of uninstalled apps; old logs and temp files; unavailable simulators; old Homebrew versions. Review tab for VMs, large media, old downloads, installers, Trash. Keep list, history, permanent delete, quit-blocking-apps prompt. Optimize: Quick Look, DNS, verify disk |
 | Disk space | Scan a disk or folder; squarified treemap; hard links and APFS clones counted once; folder tree; search; multi-select (⌘-click) and move to Trash; CSV export |
-| Settings | Monitoring profile, language (EN/ES/FR/DE, no restart), launch at login, background running, global shortcut, units, appearance + accent colour, Dock icon, sidebar order/visibility, history on/off, helper, permissions, license, updates |
+| Settings | Monitoring profile, language (EN/ES/FR/DE, no restart), launch at login, background running, global shortcut, units, appearance + accent colour, Dock icon, sidebar order/visibility, history on/off, helper, permissions, license, updates, Ask AI agent |
+| Ask AI (every page) | ✨ toolbar button or ⌘J. Sends a text snapshot of the current page (live numbers, top apps/processes, startup items, cleanup results, folder sizes, Bluetooth signal and batteries) to the agent you pick and streams back ranked recommendations. Suggested questions per page, free-text questions, "What was sent" view, Copy |
 
-Shortcuts: ⌘K or ⌘F quick search · ⌘1… pages · ⌥⌘↑/↓ move the current page in the sidebar · ⌥⌘M (global) bring Vigil forward.
+Shortcuts: ⌘K or ⌘F quick search · ⌘J Ask AI · ⌘1… pages · ⌥⌘↑/↓ move the current page in the sidebar · ⌥⌘M (global) bring Vigil forward.
+
+## Ask AI
+
+Uses an agent CLI you already have and are signed in to. Vigil finds it through your login shell's PATH and the usual install folders. Pick one in Settings › AI.
+
+| Agent | How Vigil runs it (one-shot, read-only) |
+|---|---|
+| Claude Code | `claude -p --output-format text --permission-mode plan --disallowedTools Bash,Edit,Write,…` (prompt on stdin) |
+| Codex | `codex exec --sandbox read-only --skip-git-repo-check --ephemeral -` |
+| Cursor | `cursor-agent -p --mode ask --output-format text "<prompt>"` |
+| Pi | `pi --print --no-tools --no-session --no-context-files` (prompt on stdin) |
+| Ollama | `ollama run <model>`; the only option that keeps data on the Mac |
+| Custom | Any command run with your login shell; prompt on stdin, answer on stdout |
+
+Every run happens in an empty folder (`~/Library/Caches/Vigil/ai-workspace`), times out after 3 minutes, and can be stopped. Vigil never executes what the agent suggests. By default your user name, home folder and Mac name are replaced before sending. Each page builds its snapshot in `Services/AISnapshots.swift`; the prompt and runner are in `Services/AIAgent.swift`.
 
 ## Design
 

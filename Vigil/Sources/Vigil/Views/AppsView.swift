@@ -39,6 +39,7 @@ struct AppsView: View {
         }
         .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
         .onAppear { catalog.loadIfNeeded() }
+        .aiContext(.apps) { AISnapshot.apps(catalog.apps, startup: catalog.startupItems, tab: tab.rawValue) }
         .alert("Move \(confirmUninstall?.name ?? "") to the Trash?", isPresented: Binding(
             get: { confirmUninstall != nil }, set: { if !$0 { confirmUninstall = nil } })) {
             Button(L("Move to Trash"), role: .destructive) { uninstall() }

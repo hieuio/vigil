@@ -116,4 +116,6 @@ All five phases are implemented in `Vigil/` (not yet compiled; see its README fo
 4. Startup items, Cleanup (with Review, Optimize, keep list, history), Disk space treemap.
 5. Runtime language switching (EN/ES/FR/DE), seat licensing with 30-day offline grace, signed daily-checked updates, notarization script.
 
+Added beyond Tidix: **Ask AI** on every page (⌘J). It sends a text snapshot of the page to a locally installed agent the user picks (Claude Code, Codex, Cursor, Pi, Ollama or a custom command), run one-shot and read-only, and shows its recommendations. See the Vigil README.
+
 Known gaps against this spec: other apps' SMAppService login items aren't listed; system/kernel extensions can't be toggled; Bluetooth rename is local only; Neural Engine shows power, not utilisation; translations don't yet cover every sentence.
