@@ -26,11 +26,20 @@ struct CleanupView: View {
             HStack {
                 Picker("", selection: $tab) { ForEach(Tab.allCases) { Text(L($0.rawValue)).tag($0) } }
                     .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 480)
+                    .tint(Theme.brand)
                 Spacer()
-                if scanning { ProgressView().controlSize(.small); Text(scanStep).foregroundStyle(.secondary) }
+                if scanning {
+                    ProgressView().controlSize(.small)
+                    Text(scanStep).foregroundStyle(Theme.inkSecondary)
+                }
                 Button(L("Scan"), action: scan).disabled(scanning)
+                    .tint(Theme.brand)
             }
-            .padding(10)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.tile)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Theme.tileBorder).frame(height: 1)
+            }
 
             switch tab {
             case .clean: itemList(reviewOnly: false)
@@ -82,11 +91,11 @@ struct CleanupView: View {
             List {
                 if items.isEmpty && !scanning {
                     Text("Scan to find caches, build folders, leftovers and other space you can reclaim. Nothing is removed until you confirm.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.inkSecondary)
                 }
                 if reviewOnly && !shown.isEmpty {
                     Text("These are never selected for you. Check each one before removing it.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Theme.inkSecondary)
                 }
                 ForEach(cats) { cat in
                     let list = shown.filter { $0.category == cat }
@@ -100,6 +109,7 @@ struct CleanupView: View {
                                     set: { on in setSelected(list.map(\.url), on) }))
                                 Spacer()
                                 Text(Format.bytes(list.reduce(0) { $0 + $1.size })).monospacedDigit()
+                                    .foregroundStyle(Theme.inkSecondary)
                             }
                         }
                     }
@@ -108,15 +118,22 @@ struct CleanupView: View {
             HStack {
                 Toggle("Delete permanently (skip the Trash)", isOn: $permanent)
                 Spacer()
-                Text("\(Format.bytes(selectedItems.reduce(0) { $0 + $1.size })) selected").monospacedDigit()
+                Text("\(Format.bytes(selectedItems.reduce(0) { $0 + $1.size })) selected")
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.brand)
                 Button(L("Clean") + "…") {
                     blockers = engine.blockingApps(for: selectedItems)
                     confirm = true
                 }
                 .keyboardShortcut(.defaultAction)
+                .tint(Theme.brand)
                 .disabled(selected.isEmpty)
             }
-            .padding(10)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.tile)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.tileBorder).frame(height: 1)
+            }
         }
     }
 
@@ -128,7 +145,7 @@ struct CleanupView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 16, height: 16)
             VStack(alignment: .leading) {
                 Text(item.note.map { "\(item.url.lastPathComponent) — \($0)" } ?? item.url.lastPathComponent).lineLimit(1)
-                Text(item.url.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(item.url.path).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
             Text(Format.bytes(item.size)).monospacedDigit()
@@ -150,7 +167,7 @@ struct CleanupView: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(task.rawValue)
-                    if let s = optimizeStatus[task] { Text(s).font(.caption).foregroundStyle(.secondary) }
+                    if let s = optimizeStatus[task] { Text(s).font(.caption).foregroundStyle(Theme.inkSecondary) }
                 }
                 Spacer()
                 Button("Run") {
@@ -166,7 +183,7 @@ struct CleanupView: View {
     private var keepList: some View {
         List {
             if engine.keepList.isEmpty {
-                Text("Right-click an item and choose Never Offer This Again to add it here.").foregroundStyle(.secondary)
+                Text("Right-click an item and choose Never Offer This Again to add it here.").foregroundStyle(Theme.inkSecondary)
             }
             ForEach(engine.keepList.sorted(), id: \.self) { path in
                 HStack {
@@ -187,12 +204,12 @@ struct CleanupView: View {
 
     private var history: some View {
         List {
-            Text("\(Format.bytes(engine.totalFreed)) freed in total").font(.headline)
+            Text("\(Format.bytes(engine.totalFreed)) freed in total").font(.headline).foregroundStyle(Theme.brand)
             ForEach(engine.history) { r in
                 HStack {
                     Text(r.date.formatted(date: .abbreviated, time: .shortened))
                     Spacer()
-                    Text("\(r.itemCount) items\(r.permanent ? " · permanent" : "")").foregroundStyle(.secondary)
+                    Text("\(r.itemCount) items\(r.permanent ? " · permanent" : "")").foregroundStyle(Theme.inkSecondary)
                     Text(Format.bytes(r.bytes)).monospacedDigit().frame(width: 90, alignment: .trailing)
                 }
             }

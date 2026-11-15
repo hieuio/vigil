@@ -34,15 +34,17 @@ struct DiskSpaceView: View {
             } else {
                 VStack(spacing: 12) {
                     if scanning {
-                        ProgressView()
-                        Text(progress).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        ProgressView().tint(Theme.brand)
+                        Text(progress).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
                     } else {
-                        Image(systemName: "square.grid.3x3.square").font(.system(size: 44)).foregroundStyle(.secondary)
+                        Image(systemName: "square.grid.3x3.square").font(.system(size: 44)).foregroundStyle(Theme.inkMuted)
                         Text("Pick a disk or folder and scan it to see what takes up space.")
-                            .foregroundStyle(.secondary)
-                        Text("Grant Full Disk Access in Settings for complete results.").font(.caption).foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.inkSecondary)
+                        Text("Grant Full Disk Access in Settings for complete results.")
+                            .font(.caption).foregroundStyle(Theme.inkMuted)
                     }
                 }
+                .padding(Theme.tilePadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -78,11 +80,20 @@ struct DiskSpaceView: View {
                 TextField(L("Search"), text: $filter).textFieldStyle(.roundedBorder).frame(width: 200)
             }
             Spacer()
-            if let root { Text("\(Format.bytes(root.size)) · \(scanner.filesScanned) files").foregroundStyle(.secondary) }
+            if let root {
+                Text("\(Format.bytes(root.size)) · \(scanner.filesScanned) files")
+                    .foregroundStyle(Theme.inkSecondary)
+            }
             Button(L("Export CSV")) { exportCSV() }.disabled(root == nil)
-            Button(L("Move to Trash") + "…") { confirmTrash = true }.disabled(selected.isEmpty)
+            Button(L("Move to Trash") + "…") { confirmTrash = true }
+                .tint(Theme.brand)
+                .disabled(selected.isEmpty)
         }
-        .padding(10)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Theme.tile)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.tileBorder).frame(height: 1)
+        }
     }
 
     private func breadcrumb(_ node: DiskNode) -> some View {
@@ -91,13 +102,17 @@ struct DiskSpaceView: View {
         while let x = n { chain.insert(x, at: 0); n = x.parent }
         return HStack(spacing: 4) {
             ForEach(chain) { c in
-                Button(c.name) { current = c; selected = [] }.buttonStyle(.link)
-                if c !== chain.last { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary) }
+                Button(c.name) { current = c; selected = [] }.buttonStyle(.link).tint(Theme.brand)
+                if c !== chain.last { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.inkMuted) }
             }
             Spacer()
-            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(.secondary)
+            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(Theme.inkSecondary)
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Theme.tile)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.tileBorder).frame(height: 1)
+        }
     }
 
     private var folderTree: some View {
@@ -118,6 +133,7 @@ struct DiskSpaceView: View {
                 }
             }
         }
+        .background(Theme.tile)
     }
 
     private func treeRow(_ node: DiskNode, showPath: Bool = false) -> some View {
@@ -125,10 +141,13 @@ struct DiskSpaceView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: node.url.path)).resizable().frame(width: 16, height: 16)
             VStack(alignment: .leading) {
                 Text(node.name).lineLimit(1)
-                if showPath { Text(node.url.deletingLastPathComponent().path).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                if showPath {
+                    Text(node.url.deletingLastPathComponent().path)
+                        .font(.caption2).foregroundStyle(Theme.inkMuted).lineLimit(1)
+                }
             }
             Spacer()
-            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(.secondary)
+            Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(Theme.inkSecondary)
         }
         .contextMenu {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) }
@@ -242,14 +261,14 @@ struct Treemap: View {
     }
 
     private func color(for node: DiskNode) -> Color {
-        if node.isDirectory { return .accentColor }
+        if node.isDirectory { return Theme.brand }
         switch node.url.pathExtension.lowercased() {
-        case "mov", "mp4", "mkv", "avi", "m4v": return .purple
-        case "jpg", "jpeg", "png", "heic", "raw", "psd": return .pink
-        case "mp3", "m4a", "wav", "aiff", "flac": return .orange
-        case "zip", "dmg", "pkg", "iso", "tar", "gz", "xip": return .brown
-        case "app": return .green
-        default: return .gray
+        case "mov", "mp4", "mkv", "avi", "m4v": return Theme.Metric.memory.color
+        case "jpg", "jpeg", "png", "heic", "raw", "psd": return Theme.Metric.temperature.color
+        case "mp3", "m4a", "wav", "aiff", "flac": return Theme.Metric.system.color
+        case "zip", "dmg", "pkg", "iso", "tar", "gz", "xip": return Theme.Metric.gpu.color
+        case "app": return Theme.Metric.disk.color
+        default: return Theme.inkMuted
         }
     }
 

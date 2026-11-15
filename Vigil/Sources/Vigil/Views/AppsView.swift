@@ -27,6 +27,7 @@ struct AppsView: View {
                 FilterField(prompt: tab == .installed ? L("Filter apps") : "Filter startup items", text: $search)
                 Button { catalog.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .glassButtonStyle()
+                    .tint(Theme.brand)
                     .disabled(catalog.loading)
                 if catalog.loading { ProgressView().controlSize(.small) }
                 Spacer()
@@ -135,7 +136,7 @@ struct StartupItemsList: View {
         List {
             if !helper.isEnabled {
                 Label("Turn on the privileged helper in Settings to switch launch daemons on or off.",
-                      systemImage: "lock").foregroundStyle(.secondary)
+                      systemImage: "lock").foregroundStyle(Theme.inkSecondary)
             }
             ForEach(grouped, id: \.0) { kind, items in
                 Section(kind.rawValue) {
@@ -165,7 +166,7 @@ struct StartupItemsList: View {
                     }
                     if let program = item.program { Text("· \(program)").lineLimit(1).truncationMode(.middle) }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.inkSecondary)
             }
             Spacer()
             if let path = item.path {

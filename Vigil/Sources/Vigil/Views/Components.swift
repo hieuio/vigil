@@ -444,29 +444,29 @@ struct WindowStatusBar: View {
     @ObservedObject private var helper = HelperClient.shared
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             status("CPU", Format.percent(monitor.totalCPU), Theme.Status.forLoad(monitor.totalCPU).color)
-            Divider().frame(height: 12)
+            Divider().frame(height: 10)
             status("Memory",
                    "\(Format.bytes(monitor.memory.used)) / \(Format.bytes(monitor.memory.total))",
                    Theme.Status.forLoad(monitor.memory.fraction).color)
             Text(monitor.memory.pressure.rawValue)
-                .font(.caption.weight(.medium))
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(pressureColor)
-            Divider().frame(height: 12)
+            Divider().frame(height: 10)
             Text("\(monitor.processes.count) processes")
-                .font(.caption.monospacedDigit())
+                .font(.caption2.monospacedDigit())
                 .foregroundStyle(Theme.inkSecondary)
             if !helper.isEnabled {
-                Text("Helper off").font(.caption).foregroundStyle(Theme.inkMuted)
+                Text("Helper off").font(.caption2).foregroundStyle(Theme.inkMuted)
             }
             Spacer(minLength: 8)
             Text(Self.shortVersion)
                 .font(.caption2)
                 .foregroundStyle(Theme.inkMuted)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 30)
+        .padding(.horizontal, 14)
+        .frame(height: 26)
         .background(Theme.tile)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.tileBorder).frame(height: 1)
@@ -477,12 +477,12 @@ struct WindowStatusBar: View {
     }
 
     private func status(_ label: String, _ value: String, _ dot: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 6, height: 6)
+        HStack(spacing: 5) {
+            Circle().fill(dot).frame(width: 5, height: 5)
             Text(label).foregroundStyle(Theme.inkSecondary)
             Text(value).fontWeight(.medium).monospacedDigit()
         }
-        .font(.caption)
+        .font(.caption2)
     }
 
     private var pressureColor: Color {

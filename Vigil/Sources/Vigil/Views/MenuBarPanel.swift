@@ -26,21 +26,23 @@ struct MenuBarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Vigil").font(.headline)
+                Text("Vigil").font(.headline).foregroundStyle(Theme.brand)
                 Spacer()
                 LivePill(text: "\(monitor.processes.count) processes")
             }
 
             Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
-                    mini(L("CPU"), Format.percent(monitor.totalCPU), Array(monitor.cpuHistory.last(40)), 1)
-                    mini(L("Memory"), Format.percent(monitor.memory.fraction), Array(monitor.memoryHistory.last(40)), 1)
+                    mini(L("CPU"), Format.percent(monitor.totalCPU), Array(monitor.cpuHistory.last(40)), 1,
+                         metric: .cpu)
+                    mini(L("Memory"), Format.percent(monitor.memory.fraction), Array(monitor.memoryHistory.last(40)), 1,
+                         metric: .memory)
                 }
                 GridRow {
                     mini(L("Network"), Format.rate(monitor.networkHistory.values.last ?? 0),
-                         Array(monitor.networkHistory.last(40)), nil, format: Format.rate)
+                         Array(monitor.networkHistory.last(40)), nil, format: Format.rate, metric: .network)
                     mini(L("Power"), Format.watts(monitor.power?.package),
-                         Array(monitor.powerHistory.last(40)), nil, format: { Format.watts($0) })
+                         Array(monitor.powerHistory.last(40)), nil, format: { Format.watts($0) }, metric: .power)
                 }
             }
 
@@ -74,11 +76,15 @@ struct MenuBarPanel: View {
     }
 
     private func mini(_ title: String, _ value: String, _ trend: [Double], _ max: Double?,
-                      format: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) }) -> some View {
+                      format: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) },
+                      metric: Theme.Metric = .cpu) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(Theme.inkSecondary)
             Text(value).font(.title3.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Sparkline(values: trend, maxValue: max, interval: monitor.profile.interval, format: format).frame(height: 28)
+                .foregroundStyle(Theme.brand)
+            Sparkline(values: trend, maxValue: max, interval: monitor.profile.interval, format: format,
+                      color: metric.color)
+                .frame(height: 28)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

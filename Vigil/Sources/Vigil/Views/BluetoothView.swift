@@ -203,7 +203,7 @@ struct SignalBars: View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(1...4, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(i <= bars ? Theme.brand : Color.secondary.opacity(0.3))
+                    .fill(i <= bars ? Theme.brand : Theme.inkMuted.opacity(0.35))
                     .frame(width: 3, height: CGFloat(3 * i + 2))
             }
         }
