@@ -39,7 +39,7 @@ struct AppDetailView: View {
         }
         .frame(width: 640, height: 520)
         .onAppear { monitor.wantsProcesses = true }
-        .onDisappear { monitor.wantsProcesses = Navigator.shared.page.needsProcesses }
+        // Sidebar top-consumer keeps processes live while the main window is open.
         .alert("Move \(app.name) to the Trash?", isPresented: $confirmUninstall) {
             Button(L("Move to Trash"), role: .destructive) {
                 do { try InstalledAppsScanner.uninstall(app); catalog.removeApp(app); dismiss() }

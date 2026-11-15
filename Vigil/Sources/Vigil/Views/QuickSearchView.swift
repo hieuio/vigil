@@ -78,7 +78,7 @@ struct QuickSearchView: View {
         }
         .frame(width: 520, height: 420)
         .onAppear { focused = true; catalog.loadIfNeeded(); monitor.wantsProcesses = true }
-        .onDisappear { monitor.wantsProcesses = nav.page.needsProcesses }
+        // Sidebar top-consumer keeps processes live while the main window is open.
         .onChange(of: query) { _ in highlighted = 0 }
         .background(keys)
     }

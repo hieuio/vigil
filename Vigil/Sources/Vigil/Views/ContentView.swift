@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Non-observing handle so the shell can call into the monitor without
@@ -30,54 +31,62 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             NavigationSplitView {
-                VStack(spacing: 0) {
-                    List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
-                        // Brand row, then pages in the user's order (Settings › Sidebar).
-                        HStack(spacing: 8) {
-                            Image(systemName: "gauge.with.dots.needle.67percent")
-                                .font(.title3).foregroundStyle(Theme.brand)
-                            Text("Vigil").font(.headline)
-                        }
-                        .padding(.vertical, 6)
-                        .notSelectable()
+                List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
+                    // Brand row, then pages in the user's order (Settings › Sidebar).
+                    HStack(spacing: 8) {
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                            .font(.title3).foregroundStyle(Theme.brand)
+                        Text("Vigil").font(.headline)
+                    }
+                    .padding(.vertical, 6)
+                    .notSelectable()
 
-                        ForEach(prefs.visiblePages) { p in
-                            HStack {
-                                Label {
-                                    Text(p.title)
-                                } icon: {
-                                    Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
-                                }
-                                Spacer()
-                                SidebarCountBadge(page: p)
+                    ForEach(prefs.visiblePages) { p in
+                        HStack {
+                            Label {
+                                Text(p.title)
+                            } icon: {
+                                Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
                             }
-                            .tag(p)
+                            Spacer()
+                            SidebarCountBadge(page: p)
                         }
-                        .onMove { from, to in
-                            var visible = prefs.visiblePages
-                            visible.move(fromOffsets: from, toOffset: to)
-                            prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
+                        .tag(p)
+                    }
+                    .onMove { from, to in
+                        var visible = prefs.visiblePages
+                        visible.move(fromOffsets: from, toOffset: to)
+                        prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
+                    }
+                }
+                .listStyle(.sidebar)
+                .accentColor(Theme.brand)
+                .contextMenu(forSelectionType: Page.self) { pages in
+                    if let p = pages.first {
+                        Button("Move Up") { prefs.move(p, by: -1) }
+                        Button("Move Down") { prefs.move(p, by: 1) }
+                        Button("Hide from Sidebar") { prefs.setHidden(p, true) }
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        SidebarTopConsumer()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                        licenseBadge
+                        Button(action: openSettings) {
+                            Label(L("Settings"), systemImage: "gearshape")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.inkSecondary)
+                        .padding(.horizontal, 18).padding(.vertical, 12)
                     }
-                    .listStyle(.sidebar)
-                    .accentColor(Theme.brand)
-                    .contextMenu(forSelectionType: Page.self) { pages in
-                        if let p = pages.first {
-                            Button("Move Up") { prefs.move(p, by: -1) }
-                            Button("Move Down") { prefs.move(p, by: 1) }
-                            Button("Hide from Sidebar") { prefs.setHidden(p, true) }
-                        }
+                    .background(Theme.tile.opacity(0.98))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(Theme.tileBorder).frame(height: 1)
                     }
-
-                    licenseBadge
-                    Button(action: openSettings) {
-                        Label(L("Settings"), systemImage: "gearshape")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.inkSecondary)
-                    .padding(.horizontal, 18).padding(.vertical, 12)
                 }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210)
             } detail: {
@@ -122,7 +131,8 @@ struct ContentView: View {
     }
 
     private func applyPageNeeds(_ p: Page) {
-        monitor?.wantsProcesses = p.needsProcesses
+        // Sidebar top-consumer card needs live process data on every page.
+        monitor?.wantsProcesses = true
         monitor?.wantsSensors = p.needsSensors
     }
 
@@ -141,13 +151,106 @@ struct ContentView: View {
     @ViewBuilder private var licenseBadge: some View {
         switch license.state {
         case .trial(let days):
-            Text("Trial · \(days) days left").font(.caption).foregroundStyle(.secondary).padding(8)
+            Text("Trial · \(days) days left")
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 18).padding(.vertical, 4)
         case .offlineGrace(let days):
-            Text("Offline · license check needed in \(days) days").font(.caption).foregroundStyle(.orange).padding(8)
+            Text("Offline · license check needed in \(days) days")
+                .font(.caption).foregroundStyle(.orange)
+                .padding(.horizontal, 18).padding(.vertical, 4)
         case .expired:
-            Text("Trial ended").font(.caption).foregroundStyle(.red).padding(8)
+            Text("Trial ended")
+                .font(.caption).foregroundStyle(.red)
+                .padding(.horizontal, 18).padding(.vertical, 4)
         case .licensed:
             EmptyView()
+        }
+    }
+}
+
+/// Compact “who’s using the most CPU” card for the sidebar middle. Observes the
+/// monitor on its own so ContentView does not rebuild the split view each tick.
+struct SidebarTopConsumer: View {
+    @EnvironmentObject private var monitor: SystemMonitor
+    @ObservedObject private var nav = Navigator.shared
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Using most CPU")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.inkSecondary)
+                if let item = top {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(nsImage: item.icon)
+                            .resizable()
+                            .frame(width: 28, height: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Text("\(Format.percent(item.cpu / 100)) · \(Format.bytes(item.memory))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(Theme.inkSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    Text("Waiting for process data…")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkMuted)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tileSurface()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(top == nil)
+        .help(top.map { "Open \($0.name)" } ?? "")
+        .accessibilityLabel("Using most CPU")
+        .accessibilityValue(top.map { "\($0.name), \(Format.percent($0.cpu / 100)), \(Format.bytes($0.memory))" } ?? "Waiting")
+    }
+
+    private struct Item {
+        let name: String
+        let icon: NSImage
+        let cpu: Double
+        let memory: UInt64
+        let bundlePath: String?
+        let pid: pid_t?
+    }
+
+    private var top: Item? {
+        if let app = AppUsage.group(monitor.processes).max(by: { $0.cpu < $1.cpu }), app.cpu > 0 {
+            return Item(name: app.name,
+                        icon: NSWorkspace.shared.icon(forFile: app.bundlePath),
+                        cpu: app.cpu, memory: app.memory,
+                        bundlePath: app.bundlePath, pid: app.pids.first)
+        }
+        let row = monitor.processes
+            .filter { $0.pid > 0 && $0.name != "kernel_task" }
+            .max(by: { $0.cpu < $1.cpu })
+        guard let row, row.cpu > 0 else { return nil }
+        let icon: NSImage
+        if let bundle = row.appBundlePath {
+            icon = NSWorkspace.shared.icon(forFile: bundle)
+        } else {
+            icon = NSWorkspace.shared.icon(for: .unixExecutable)
+        }
+        return Item(name: row.name, icon: icon, cpu: row.cpu, memory: row.memory,
+                    bundlePath: row.appBundlePath, pid: row.pid)
+    }
+
+    private func open() {
+        guard let item = top else { return }
+        if let bundle = item.bundlePath {
+            nav.showDetails(forBundlePath: bundle)
+        } else if let pid = item.pid {
+            nav.focusPID = pid
+            nav.page = .processes
         }
     }
 }

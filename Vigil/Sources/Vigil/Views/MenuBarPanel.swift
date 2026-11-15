@@ -70,7 +70,7 @@ struct MenuBarPanel: View {
         .padding(14)
         .frame(width: 320)
         .onAppear { monitor.wantsProcesses = true }
-        .onDisappear { monitor.wantsProcesses = Navigator.shared.page.needsProcesses }
+        // Main window sidebar top-consumer keeps processes live; don't clear on panel close.
     }
 
     private func mini(_ title: String, _ value: String, _ trend: [Double], _ max: Double?,
