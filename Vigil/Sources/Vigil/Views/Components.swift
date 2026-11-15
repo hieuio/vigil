@@ -274,6 +274,51 @@ extension PageHeader where Trailing == EmptyView {
     }
 }
 
+/// Compact KPI strip tile: label, value, optional delta, mini sparkline.
+struct KPIStatCard: View {
+    let title: String
+    let value: String
+    var delta: String? = nil
+    var deltaPositive: Bool? = nil
+    let metric: Theme.Metric
+    let values: [Double]
+    var maxValue: Double? = 1
+    var interval: Double = 2
+    var format: (Double) -> String = { String(format: "%.0f%%", $0 * 100) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.inkMuted)
+            Text(value)
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+            if let delta {
+                Text(delta)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(deltaPositive == false ? Theme.Status.critical.color : Theme.brand)
+            }
+            Sparkline(values: values, maxValue: maxValue, interval: interval, format: format, color: metric.color)
+                .frame(height: 36)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tileSurface()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(value + (delta.map { ", \($0)" } ?? ""))
+    }
+
+    /// Latest vs mean of the window when there are enough samples; otherwise nil.
+    static func delta(from values: [Double], format: (Double) -> String) -> (String, Bool)? {
+        guard values.count >= 8, let latest = values.last else { return nil }
+        let mean = values.reduce(0, +) / Double(values.count)
+        let diff = latest - mean
+        return (format(diff), diff >= 0)
+    }
+}
+
 /// Summary card: title + context on top, one large value, a chart in the
 /// metric's colour, and up to three labelled figures underneath.
 struct MetricCard: View {

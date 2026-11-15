@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Summary, laid out like the reference app: six equal cards (CPU, Memory, GPU,
-/// Temperature, Network, Disk) in a 3×2 grid, each with a big value, a chart in
-/// the metric's colour and three footer figures; then Top apps.
+/// Summary dashboard: KPI strip (CPU / Memory / GPU / Temperature), wide CPU
+/// chart + memory breakdown, Top apps, and compact Network / Disk cards.
 struct SummaryView: View {
     @EnvironmentObject var monitor: SystemMonitor
     @ObservedObject private var nav = Navigator.shared
@@ -11,24 +10,39 @@ struct SummaryView: View {
     @State private var ranked: [RankedApp] = []
 
     private let hw = HardwareInfo.current
-    private let columns = [GridItem(.flexible(), spacing: Theme.gap), GridItem(.flexible(), spacing: Theme.gap),
-                           GridItem(.flexible(), spacing: Theme.gap)]
+    private let kpiColumns = [
+        GridItem(.flexible(), spacing: Theme.gap),
+        GridItem(.flexible(), spacing: Theme.gap),
+        GridItem(.flexible(), spacing: Theme.gap),
+        GridItem(.flexible(), spacing: Theme.gap),
+    ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(title: L("Summary"), subtitle: machineLine)
 
-                LazyVGrid(columns: columns, spacing: Theme.gap) {
-                    cpuCard
-                    memoryCard
-                    gpuCard
-                    temperatureCard
-                    networkCard
-                    diskCard
+                LazyVGrid(columns: kpiColumns, spacing: Theme.gap) {
+                    cpuKPI
+                    memoryKPI
+                    gpuKPI
+                    temperatureKPI
                 }
 
-                topApps
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    cpuChartCard
+                    memoryBreakdownCard
+                        .frame(width: 280)
+                }
+
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    topApps
+                    VStack(spacing: Theme.gap) {
+                        networkCard
+                        diskCard
+                    }
+                    .frame(width: 280)
+                }
             }
             .padding(24)
         }
@@ -42,72 +56,185 @@ struct SummaryView: View {
         "\(hw.chip) · \(hw.logicalCores) cores · \(Format.bytes(monitor.memory.total)) memory"
     }
 
-    // MARK: Cards
+    private var interval: Double { monitor.profile.interval }
 
-    private var cpuCard: some View {
-        MetricCard(title: L("CPU"), context: "\(hw.logicalCores) cores",
-                   value: Format.percent(monitor.totalCPU), metric: .cpu,
-                   values: Array(monitor.cpuHistory.last(60)), maxValue: 1, interval: monitor.profile.interval,
-                   footer: [("User", Format.percent(monitor.userCPU)),
-                            ("System", Format.percent(monitor.systemCPU)),
-                            ("Avg today", monitor.totals.cpuAvgToday.map(Format.percent) ?? "—")])
+    // MARK: KPI strip
+
+    private var cpuKPI: some View {
+        let values = Array(monitor.cpuHistory.last(60))
+        let d = KPIStatCard.delta(from: values) { String(format: "%+.1f%%", $0 * 100) }
+        return KPIStatCard(title: L("CPU"), value: Format.percent(monitor.totalCPU),
+                           delta: d?.0, deltaPositive: d?.1, metric: .cpu,
+                           values: values, maxValue: 1, interval: interval)
             .onTapGesture { nav.page = .performance }
     }
 
-    private var memoryCard: some View {
+    private var memoryKPI: some View {
+        let values = Array(monitor.memoryHistory.last(60))
+        let d = KPIStatCard.delta(from: values) { String(format: "%+.1f%%", $0 * 100) }
+        return KPIStatCard(title: L("Memory"), value: Format.percent(monitor.memory.fraction),
+                           delta: d?.0, deltaPositive: d?.1, metric: .memory,
+                           values: values, maxValue: 1, interval: interval)
+    }
+
+    private var gpuKPI: some View {
+        let gpu = monitor.gpus.first
+        let values = Array(monitor.gpuHistory.last(60))
+        let d = KPIStatCard.delta(from: values) { String(format: "%+.1f%%", $0 * 100) }
+        return KPIStatCard(title: L("GPU"),
+                           value: gpu?.utilization.map(Format.percent) ?? "—",
+                           delta: d?.0, deltaPositive: d?.1, metric: .gpu,
+                           values: values, maxValue: 1, interval: interval)
+    }
+
+    private var temperatureKPI: some View {
+        let values = Array(monitor.temperatureHistory.last(60))
+        let d = KPIStatCard.delta(from: values) { String(format: "%+.1f°", $0) }
+        return KPIStatCard(title: "Temperature",
+                           value: monitor.cpuDie.map(Format.temperature) ?? "—",
+                           delta: d?.0, deltaPositive: d?.1, metric: .temperature,
+                           values: values, maxValue: nil, interval: interval,
+                           format: { Format.temperature($0) })
+    }
+
+    // MARK: Chart row
+
+    private var cpuChartCard: some View {
+        let s = monitor.stats(monitor.cpuHistory, seconds: 60)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(L("CPU")).font(.headline)
+                Text("\(hw.logicalCores) cores").font(.caption).foregroundStyle(Theme.inkSecondary)
+                Spacer()
+                Text(Format.percent(monitor.totalCPU))
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.Metric.cpu.color)
+            }
+            Sparkline(values: Array(monitor.cpuHistory.last(120)), maxValue: 1,
+                      interval: interval, showsAxis: true, color: Theme.Metric.cpu.color)
+                .frame(height: 180)
+            HStack(spacing: 18) {
+                figure("User", Format.percent(monitor.userCPU))
+                figure("System", Format.percent(monitor.systemCPU))
+                figure("Avg 1 min", Format.percent(s.avg))
+                figure("Peak 1 min", Format.percent(s.peak))
+                Spacer(minLength: 0)
+            }
+            .font(.caption)
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, minHeight: 260, alignment: .topLeading)
+        .tileSurface()
+        .contentShape(Rectangle())
+        .onTapGesture { nav.page = .performance }
+    }
+
+    private var memoryBreakdownCard: some View {
         let pressure = monitor.memory.pressure
         let status: Theme.Status = pressure == .critical ? .critical : pressure == .warning ? .warning : .good
-        return MetricCard(title: L("Memory"), context: pressure.rawValue, contextStatus: status,
-                          value: "\(Format.bytes(monitor.memory.used)) of \(Format.bytes(monitor.memory.total))",
-                          metric: .memory, values: Array(monitor.memoryHistory.last(60)), maxValue: 1,
-                          interval: monitor.profile.interval,
-                          footer: [("App", Format.bytes(monitor.memory.app)),
-                                   ("Wired", Format.bytes(monitor.memory.wired)),
-                                   ("Compressed", Format.bytes(monitor.memory.compressed))])
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(L("Memory")).font(.headline)
+                Spacer()
+                Text(pressure.rawValue)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(status == .good ? Theme.brand : status.color)
+            }
+            Text("\(Format.bytes(monitor.memory.used)) of \(Format.bytes(monitor.memory.total))")
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+
+            BreakdownBar(parts: [
+                .init(name: "App", value: Double(monitor.memory.app)),
+                .init(name: "Wired", value: Double(monitor.memory.wired)),
+                .init(name: "Compressed", value: Double(monitor.memory.compressed)),
+            ], format: { Format.bytes(Int64($0)) })
+
+            VStack(alignment: .leading, spacing: 8) {
+                memoryRow("App", Format.bytes(monitor.memory.app), 0)
+                memoryRow("Wired", Format.bytes(monitor.memory.wired), 1)
+                memoryRow("Compressed", Format.bytes(monitor.memory.compressed), 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, minHeight: 260, alignment: .topLeading)
+        .tileSurface()
     }
 
-    private var gpuCard: some View {
-        let gpu = monitor.gpus.first
-        let s = monitor.stats(monitor.gpuHistory, seconds: 60)
-        return MetricCard(title: L("GPU"), context: gpu?.cores.map { "\($0) cores" } ?? gpu?.name,
-                          value: gpu?.utilization.map(Format.percent) ?? "—", metric: .gpu,
-                          values: Array(monitor.gpuHistory.last(60)), maxValue: 1, interval: monitor.profile.interval,
-                          footer: [("Memory", gpu?.memoryInUse.map { Format.bytes($0) } ?? "—"),
-                                   ("Avg 1 min", Format.percent(s.avg)),
-                                   ("Peak 1 min", Format.percent(s.peak))])
+    private func memoryRow(_ label: String, _ value: String, _ seriesIndex: Int) -> some View {
+        HStack {
+            Circle().fill(Theme.series[seriesIndex % Theme.series.count]).frame(width: 8, height: 8)
+            Text(label).foregroundStyle(Theme.inkSecondary)
+            Spacer()
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }
+        .font(.caption)
     }
 
-    private var temperatureCard: some View {
-        let state = monitor.cpuDie.map(Theme.Status.forTemperature)
-        let word = state.map { $0 == .good ? "nominal" : $0.label.lowercased() } ?? ""
-        return MetricCard(title: "Temperature", context: "CPU die",
-                          value: monitor.cpuDie.map { "\(Format.temperature($0)) · \(word)" } ?? "—",
-                          metric: .temperature, values: Array(monitor.temperatureHistory.last(60)),
-                          interval: monitor.profile.interval, format: { Format.temperature($0) }, filled: true)
+    private func figure(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(Theme.inkSecondary)
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }
     }
+
+    // MARK: Network / Disk compact
 
     private var networkCard: some View {
         let primary = monitor.interfaces.first { $0.address != nil }
         let down = monitor.interfaces.reduce(0) { $0 + $1.bytesInPerSec }
         let up = monitor.interfaces.reduce(0) { $0 + $1.bytesOutPerSec }
-        return MetricCard(title: L("Network"),
-                          context: primary.map { [$0.displayName, $0.address].compactMap { $0 }.joined(separator: " · ") },
-                          value: "↓ \(Format.rate(down))   ↑ \(Format.rate(up))", metric: .network,
-                          values: Array(monitor.networkHistory.last(60)), interval: monitor.profile.interval,
-                          format: Format.rate,
-                          footer: [("Today", Format.bytes(monitor.totals.netToday)),
-                                   ("Last 7 days", Format.bytes(monitor.totals.net7d)),
-                                   ("Last 30 days", Format.bytes(monitor.totals.net30d))])
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(L("Network")).font(.headline)
+            if let primary {
+                Text([primary.displayName, primary.address].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+            }
+            Text("↓ \(Format.rate(down))   ↑ \(Format.rate(up))")
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Sparkline(values: Array(monitor.networkHistory.last(60)), interval: interval,
+                      format: Format.rate, color: Theme.Metric.network.color)
+                .frame(height: 40)
+            HStack(spacing: 12) {
+                figure("Today", Format.bytes(monitor.totals.netToday))
+                figure("7d", Format.bytes(monitor.totals.net7d))
+            }
+            .font(.caption)
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .tileSurface()
     }
 
     private var diskCard: some View {
         let startup = monitor.volumes.first { $0.url.path == "/" } ?? monitor.volumes.first
-        return MetricCard(title: L("Disk"), context: startup?.name,
-                          value: startup.map { "\(Format.bytes($0.available)) available" } ?? "—",
-                          metric: .disk, values: Array(monitor.diskHistory.last(60)),
-                          interval: monitor.profile.interval, format: Format.rate,
-                          footer: [("Read", Format.rate(monitor.diskRead)), ("Write", Format.rate(monitor.diskWrite))])
-            .onTapGesture { nav.page = .diskSpace }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L("Disk")).font(.headline)
+                Spacer()
+                if let name = startup?.name {
+                    Text(name).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                }
+            }
+            Text(startup.map { "\(Format.bytes($0.available)) available" } ?? "—")
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Sparkline(values: Array(monitor.diskHistory.last(60)), interval: interval,
+                      format: Format.rate, color: Theme.Metric.disk.color)
+                .frame(height: 40)
+            HStack(spacing: 12) {
+                figure("Read", Format.rate(monitor.diskRead))
+                figure("Write", Format.rate(monitor.diskWrite))
+            }
+            .font(.caption)
+        }
+        .padding(Theme.tilePadding)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .tileSurface()
+        .contentShape(Rectangle())
+        .onTapGesture { nav.page = .diskSpace }
     }
 
     // MARK: Top apps
@@ -158,6 +285,7 @@ struct SummaryView: View {
             .buttonStyle(.plain)
         }
         .padding(Theme.tilePadding + 4)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .tileSurface()
     }
 
