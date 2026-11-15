@@ -23,8 +23,8 @@ struct PerformanceView: View {
         HSplitView {
             deviceList.frame(minWidth: 250, idealWidth: 280, maxWidth: 320)
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) { detail }
-                    .padding(24)
+                VStack(alignment: .leading, spacing: Theme.gap) { detail }
+                    .padding(Theme.gap)
                     .frame(maxWidth: 1100, alignment: .leading)
             }
             .frame(minWidth: 520)
@@ -54,44 +54,38 @@ struct PerformanceView: View {
         List(selection: $device) {
             Section("Compute") {
                 deviceRow(L("CPU"), hw.chip.isEmpty ? "CPU" : "\(hw.chip) · \(hw.logicalCores) logical CPUs",
-                          Format.percent(monitor.totalCPU), .cpu, monitor.cpuHistory, max: 1)
-                    .tag(Device.cpu)
+                          Format.percent(monitor.totalCPU), .cpu, monitor.cpuHistory, max: 1, tag: .cpu)
                 deviceRow(L("Memory"), "\(Format.bytes(monitor.memory.used)) / \(Format.bytes(monitor.memory.total))",
-                          Format.percent(monitor.memory.fraction), .memory, monitor.memoryHistory, max: 1)
-                    .tag(Device.memory)
+                          Format.percent(monitor.memory.fraction), .memory, monitor.memoryHistory, max: 1, tag: .memory)
                 ForEach(Array(monitor.gpus.enumerated()), id: \.offset) { i, g in
                     deviceRow("GPU \(i)", [g.name, g.cores.map { "\($0) cores" }].compactMap { $0 }.joined(separator: " · "),
-                              g.utilization.map(Format.percent) ?? "—", .gpu, monitor.gpuHistory, max: 1)
-                        .tag(Device.gpu)
+                              g.utilization.map(Format.percent) ?? "—", .gpu, monitor.gpuHistory, max: 1, tag: .gpu)
                 }
                 if hw.isAppleSilicon {
-                    deviceRow("NPU 0", "Apple Neural Engine", Format.watts(monitor.power?.ane), .power, monitor.aneHistory)
-                        .tag(Device.neuralEngine)
+                    deviceRow("NPU 0", "Apple Neural Engine", Format.watts(monitor.power?.ane), .power, monitor.aneHistory,
+                              tag: .neuralEngine)
                 }
             }
             Section("Storage") {
                 ForEach(Array(monitor.diskIO.enumerated()), id: \.element.id) { i, d in
                     deviceRow("Disk \(i)", d.model,
-                              "R \(Format.rate(d.readPerSec))  W \(Format.rate(d.writePerSec))", .disk, monitor.diskHistory)
-                        .tag(Device.disk(d.name))
+                              "R \(Format.rate(d.readPerSec))  W \(Format.rate(d.writePerSec))", .disk, monitor.diskHistory,
+                              tag: .disk(d.name))
                 }
             }
             Section("Network & power") {
                 ForEach(monitor.interfaces) { i in
                     deviceRow(i.title, "↓ \(Format.rate(i.bytesInPerSec))  ↑ \(Format.rate(i.bytesOutPerSec))",
-                              nil, .network, monitor.interfaceHistories[i.name] ?? History(capacity: 1))
-                        .tag(Device.interface(i.name))
+                              nil, .network, monitor.interfaceHistories[i.name] ?? History(capacity: 1),
+                              tag: .interface(i.name))
                 }
                 deviceRow(L("Power"), "Thermals \(thermalPressure)", Format.watts(monitor.power?.package),
-                          .power, monitor.powerHistory)
-                    .tag(Device.power)
+                          .power, monitor.powerHistory, tag: .power)
                 deviceRow(L("Thermals"), "Thermal pressure \(thermalPressure)", Format.temperature(monitor.cpuDie),
-                          .temperature, monitor.temperatureHistory)
-                    .tag(Device.thermals)
+                          .temperature, monitor.temperatureHistory, tag: .thermals)
                 if let b = monitor.battery {
                     deviceRow(L("Battery"), b.isCharging ? "Charging" : b.onAC ? "On power adapter" : "On battery",
-                              "\(b.percent)%", .power, History(capacity: 1))
-                        .tag(Device.battery)
+                              "\(b.percent)%", .power, History(capacity: 1), tag: .battery)
                 }
             }
         }
@@ -100,8 +94,8 @@ struct PerformanceView: View {
     }
 
     private func deviceRow(_ title: String, _ subtitle: String, _ value: String?, _ metric: Theme.Metric,
-                           _ history: History<Double>, max: Double? = nil) -> some View {
-        HStack(spacing: 10) {
+                           _ history: History<Double>, max: Double? = nil, tag: Device) -> some View {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(title).font(.callout.weight(.semibold)).lineLimit(1)
@@ -113,7 +107,13 @@ struct PerformanceView: View {
             MiniSpark(values: Array(history.last(short)), maxValue: max, color: metric.color)
                 .frame(width: 54, height: 24)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
+        .tag(tag)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(device == tag ? Theme.brand.opacity(0.14) : Color.clear)
+                .padding(.horizontal, 6)
+        )
         .accessibilityElement(children: .combine)
     }
 
@@ -255,8 +255,8 @@ struct PerformanceView: View {
                                   maxValue: 1, color: Theme.Metric.cpu.color, filled: true)
                             .frame(height: 30)
                     }
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                    .padding(10)
+                    .tileSurface()
                 }
             }
         }
