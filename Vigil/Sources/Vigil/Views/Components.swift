@@ -279,6 +279,7 @@ struct KPIStatCard: View {
     let title: String
     let value: String
     var delta: String? = nil
+    /// Whether the delta is favorable (good), not merely the numeric sign.
     var deltaPositive: Bool? = nil
     let metric: Theme.Metric
     let values: [Double]
@@ -297,7 +298,7 @@ struct KPIStatCard: View {
             if let delta {
                 Text(delta)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(deltaPositive == false ? Theme.Status.critical.color : Theme.brand)
+                    .foregroundStyle(deltaColor)
             }
             Sparkline(values: values, maxValue: maxValue, interval: interval, format: format, color: metric.color)
                 .frame(height: 36)
@@ -310,12 +311,24 @@ struct KPIStatCard: View {
         .accessibilityValue(value + (delta.map { ", \($0)" } ?? ""))
     }
 
+    private var deltaColor: Color {
+        switch deltaPositive {
+        case true: return Theme.Status.good.color
+        case false: return Theme.Status.warning.color
+        case nil: return Theme.inkMuted
+        }
+    }
+
     /// Latest vs mean of the window when there are enough samples; otherwise nil.
-    static func delta(from values: [Double], format: (Double) -> String) -> (String, Bool)? {
+    /// Second value is whether the change is favorable (`higherIsBetter`).
+    /// For load/temp metrics pass `higherIsBetter: false` so above-average is not “positive”.
+    static func delta(from values: [Double], higherIsBetter: Bool = false,
+                      format: (Double) -> String) -> (String, Bool)? {
         guard values.count >= 8, let latest = values.last else { return nil }
         let mean = values.reduce(0, +) / Double(values.count)
         let diff = latest - mean
-        return (format(diff), diff >= 0)
+        let favorable = higherIsBetter ? diff >= 0 : diff <= 0
+        return (format(diff), favorable)
     }
 }
 

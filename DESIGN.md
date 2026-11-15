@@ -80,4 +80,4 @@ Differs on purpose: each metric keeps its own colour everywhere, as in the refer
 
 ## 8. Ledgerly-inspired restyle (15 Nov 2026)
 
-Revision note: **dark-mode brand accent is teal** (`Theme.brand` dark `0x4fd1c5`; light stays Vigil green `0x13985f`). **Summary** is moving to a KPI strip plus chart dashboard layout; the Tidix-style **equal six-card 3×2 grid described in §7 for Summary is superseded** for that page (tokens and docs only in this pass; layout follows in later tasks).
+Revision note: **dark-mode brand accent is teal** (`Theme.brand` dark `0x4fd1c5`; light stays Vigil green `0x13985f`). **Summary** uses a KPI strip plus chart dashboard layout (shell restyle shipped); the Tidix-style **equal six-card 3×2 grid described in §7 for Summary is superseded** for that page.

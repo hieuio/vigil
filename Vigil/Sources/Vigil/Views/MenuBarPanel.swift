@@ -81,7 +81,7 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(Theme.inkSecondary)
             Text(value).font(.title3.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(metric.color)
             Sparkline(values: trend, maxValue: max, interval: monitor.profile.interval, format: format,
                       color: metric.color)
                 .frame(height: 28)

@@ -32,7 +32,7 @@ struct SummaryView: View {
                 HStack(alignment: .top, spacing: Theme.gap) {
                     cpuChartCard
                     memoryBreakdownCard
-                        .frame(width: 280)
+                        .frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
                 }
 
                 HStack(alignment: .top, spacing: Theme.gap) {
@@ -41,7 +41,7 @@ struct SummaryView: View {
                         networkCard
                         diskCard
                     }
-                    .frame(width: 280)
+                    .frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
                 }
             }
             .padding(24)
@@ -200,6 +200,7 @@ struct SummaryView: View {
             HStack(spacing: 12) {
                 figure("Today", Format.bytes(monitor.totals.netToday))
                 figure("7d", Format.bytes(monitor.totals.net7d))
+                figure("Last 30 days", Format.bytes(monitor.totals.net30d))
             }
             .font(.caption)
         }
