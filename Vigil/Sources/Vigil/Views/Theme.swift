@@ -13,7 +13,8 @@ enum Theme {
 
     // MARK: Surfaces & ink
 
-    static let tile = dynamic(light: 0xfcfcfb, dark: 0x1f1f1e)
+    static let canvas = dynamic(light: 0xf4f4f2, dark: 0x0b0b0c)
+    static let tile = dynamic(light: 0xfcfcfb, dark: 0x171718)
     static let tileBorder = Color.primary.opacity(0.08)
     static let gridline = dynamic(light: 0xe1e0d9, dark: 0x2c2c2a)
     static let baseline = dynamic(light: 0xc3c2b7, dark: 0x383835)
@@ -39,8 +40,8 @@ enum Theme {
     // validated categorical ramps so they stay distinct for colour-blind users;
     // the label beside each chart carries identity too.
 
-    /// App accent: selection, links, primary actions (the reference app's green).
-    static let brand = dynamic(light: 0x13985f, dark: 0x2fc27f)
+    /// App accent: green in light, teal in dark (Ledgerly-inspired).
+    static let brand = dynamic(light: 0x13985f, dark: 0x4fd1c5)
 
     enum Metric {
         case cpu, memory, gpu, temperature, network, disk, power, user, system

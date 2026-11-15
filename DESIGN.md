@@ -77,3 +77,7 @@ You shared screenshots of Tidix's own UI. Vigil now follows that layout, and it 
 Kept from the research: data stays on solid surfaces with glass only on floating controls; status uses an icon and text, not colour alone; hover tooltips; VoiceOver descriptions; Reduce Motion support.
 
 Differs on purpose: each metric keeps its own colour everywhere, as in the reference. To stay readable for colour-blind users, the colours come from the validated palette, and every chart sits next to a text label.
+
+## 8. Ledgerly-inspired restyle (15 Nov 2026)
+
+Revision note: **dark-mode brand accent is teal** (`Theme.brand` dark `0x4fd1c5`; light stays Vigil green `0x13985f`). **Summary** is moving to a KPI strip plus chart dashboard layout; the Tidix-style **equal six-card 3×2 grid described in §7 for Summary is superseded** for that page (tokens and docs only in this pass; layout follows in later tasks).
