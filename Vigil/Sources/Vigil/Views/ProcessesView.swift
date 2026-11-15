@@ -200,7 +200,7 @@ struct ProcessesView: View {
                 Text("\(title) — \(count)").font(.callout.weight(.semibold)).monospacedDigit()
                 Spacer()
             }
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, 12).padding(.vertical, 5)
             .background(Theme.tile)
             .contentShape(Rectangle())
         }
@@ -220,7 +220,7 @@ struct ProcessesView: View {
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(Theme.inkSecondary)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.vertical, 6)
     }
 
     private func sortHeader(_ title: String, _ key: SortKey) -> some View {
@@ -231,7 +231,8 @@ struct ProcessesView: View {
                 Text(title)
                 if sort == key { Image(systemName: ascending ? "chevron.up" : "chevron.down").font(.caption2) }
             }
-            .foregroundStyle(sort == key ? Color.primary : Theme.inkSecondary)
+            .foregroundStyle(sort == key ? Theme.inkSecondary : Theme.inkMuted)
+            .fontWeight(sort == key ? .semibold : .regular)
         }
         .buttonStyle(.plain)
     }
@@ -297,7 +298,7 @@ struct ProcessTableRow<More: View>: View {
             }
             .frame(width: 110, alignment: .leading)
             Text(row.noAccess ? "No access" : Format.bytes(row.memory))
-                .foregroundStyle(row.noAccess ? Theme.inkMuted : Color.primary)
+                .foregroundStyle(row.noAccess ? Theme.inkMuted : Theme.inkSecondary)
                 .frame(width: 90, alignment: .trailing)
             Text(row.noAccess ? "—" : "\(row.threads)").frame(width: 70, alignment: .trailing)
             Text(row.noAccess ? "—" : Format.milliwatts(row.watts)).frame(width: 96, alignment: .trailing)
@@ -326,8 +327,8 @@ struct ProcessTableRow<More: View>: View {
             }
         }
         .font(.callout.monospacedDigit())
-        .padding(.horizontal, 12).padding(.vertical, 5)
-        .background(selected ? Theme.brand.opacity(0.28) : hovering ? Color.primary.opacity(0.04) : .clear)
+        .padding(.horizontal, 12).padding(.vertical, 3)
+        .background(selected ? Theme.brand.opacity(0.28) : hovering ? Theme.tileBorder.opacity(0.65) : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
@@ -358,7 +359,7 @@ struct ProcessInspector: View {
                     Image(nsImage: processIcon(row)).resizable().frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.name).font(.title3.weight(.semibold)).lineLimit(1)
-                        Text("PID \(row.pid) · \(row.user)").font(.caption).foregroundStyle(Theme.inkSecondary)
+                        Text("PID \(row.pid) · \(row.user)").font(.caption).foregroundStyle(Theme.inkMuted)
                     }
                 }
                 HStack(spacing: 8) {
@@ -371,8 +372,9 @@ struct ProcessInspector: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("CPU").foregroundStyle(Theme.inkSecondary)
+                        Text("CPU").foregroundStyle(Theme.inkMuted)
                         Text(String(format: "%.1f%%", row.cpu)).font(.title2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Theme.inkSecondary)
                     }
                     Sparkline(values: trail, maxValue: max((trail.max() ?? 0) * 1.2, 0.05),
                               format: { String(format: "%.1f%%", $0 * 100) }, color: Theme.Metric.cpu.color)
@@ -393,8 +395,10 @@ struct ProcessInspector: View {
                     fact("CPU share", String(format: "%.2f %% of total", row.cpu / Double(max(coreCount, 1))))
                     fact("RAM share", totalMemory > 0 ? String(format: "%.2f %%", Double(row.memory) / Double(totalMemory) * 100) : "—")
                     GridRow {
-                        Text("Path").foregroundStyle(Theme.inkSecondary)
-                        Text(row.path.isEmpty ? "—" : row.path).lineLimit(1).truncationMode(.middle).help(row.path)
+                        Text("Path").foregroundStyle(Theme.inkMuted)
+                        Text(row.path.isEmpty ? "—" : row.path).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(row.path.isEmpty ? Theme.inkMuted : Theme.inkSecondary)
+                            .help(row.path)
                     }
                 }
                 .font(.callout)
@@ -411,15 +415,15 @@ struct ProcessInspector: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.brand)
             }
-            .padding(18)
+            .padding(Theme.tilePadding)
         }
-        .background(Theme.tile)
+        .tileSurface()
     }
 
     private func fact(_ k: String, _ v: String) -> some View {
         GridRow {
-            Text(k).foregroundStyle(Theme.inkSecondary)
-            Text(v).monospacedDigit().lineLimit(1)
+            Text(k).foregroundStyle(Theme.inkMuted)
+            Text(v).monospacedDigit().lineLimit(1).foregroundStyle(Theme.inkSecondary)
         }
     }
 }
