@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigil · Keep watch over your Mac</title>
+<meta name="description" content="Vigil is a native macOS system monitor: every core, sensor, disk and process, with an AI advisor that tells you what to do next.">
+<link rel="icon" href="icon.svg">
+<style>
+:root{
+  --paper:#f6f4ee; --card:#fffdf8; --ink:#0f2219; --ink2:#4c5f55; --ink3:#8a978f; --line:#e3ddd0;
+  --green:#13985f; --green2:#2fc27f; --mint:#dff3e8; --violet:#7b61ff; --yellow:#e8a500; --magenta:#d6336c; --blue:#2f7ef5; --aqua:#14a8b8;
+  --r:22px; --display:"Avenir Next","Avenir","Helvetica Neue",sans-serif; --serif:"Iowan Old Style","Charter",Georgia,serif;
+  --mono:"SF Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font:17px/1.55 var(--serif);-webkit-font-smoothing:antialiased;padding-bottom:56px}
+a{color:inherit}
+.wrap{width:min(1160px,92vw);margin:auto}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:#fff;padding:8px 12px;border-radius:8px;z-index:99}
+
+/* banner + nav */
+.banner{background:var(--ink);color:#e6f4ec;text-align:center;font:500 14px var(--display);padding:9px 16px}
+.banner b{color:var(--green2)}
+nav{position:sticky;top:0;z-index:20;background:rgba(246,244,238,.82);backdrop-filter:blur(18px) saturate(1.5);border-bottom:1px solid transparent;transition:border-color .2s}
+nav.scrolled{border-color:var(--line)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font:700 20px var(--display);letter-spacing:-.02em;text-decoration:none}
+.brand img{width:34px;height:34px}
+nav ul{display:flex;gap:22px;list-style:none;font:500 15px var(--display);color:var(--ink2)}
+nav ul a{text-decoration:none}nav ul a:hover{color:var(--ink)}
+.nav-cta{margin-left:auto;display:flex;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px var(--display);text-decoration:none;border-radius:999px;padding:11px 20px;border:1px solid var(--line);background:var(--card);cursor:pointer;transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(15,34,25,.08)}
+.btn.primary{background:var(--green);border-color:var(--green);color:#fff}
+.btn.primary:hover{background:#0f8452}
+.btn.lg{padding:15px 26px;font-size:16px}
+
+/* hero */
+.hero{padding:84px 0 40px;text-align:center}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font:600 13px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--green);background:var(--mint);padding:6px 14px;border-radius:99px}
+.hero h1{font:700 clamp(46px,7.4vw,96px)/.98 var(--display);letter-spacing:-.045em;margin:22px auto 20px;max-width:12ch}
+.hero h1 em{font-style:normal;background:linear-gradient(100deg,var(--green) 10%,var(--aqua) 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lede{max-width:58ch;margin:0 auto;font-size:20px;color:var(--ink2)}
+.hero .ctas{display:flex;gap:12px;justify-content:center;margin:32px 0 16px;flex-wrap:wrap}
+.ticks{display:flex;gap:22px;justify-content:center;list-style:none;font:500 14px var(--display);color:var(--ink3);flex-wrap:wrap}
+.ticks li::before{content:"✓ ";color:var(--green)}
+
+/* mock window */
+.stage{position:relative;margin:56px auto 0;width:min(1120px,94vw)}
+.stage::before{content:"";position:absolute;inset:-60px -40px auto;height:70%;background:radial-gradient(50% 60% at 30% 40%,rgba(47,194,127,.28),transparent 70%),radial-gradient(40% 50% at 75% 30%,rgba(47,126,245,.18),transparent 70%);filter:blur(20px);z-index:-1}
+.win{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 40px 90px -30px rgba(15,34,25,.35),0 2px 0 rgba(255,255,255,.8) inset;overflow:hidden;text-align:left;font-family:var(--display)}
+.win .bar{height:44px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);background:#fbf9f3}
+.dots{display:flex;gap:7px}.dots i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.dots i:nth-child(2){background:#febc2e}.dots i:nth-child(3){background:#28c840}
+.search{margin-left:auto;font-size:12px;color:var(--ink3);border:1px solid var(--line);border-radius:99px;padding:5px 12px;background:#fff}
+.ask{font-size:12px;font-weight:600;color:var(--green);border:1px solid #bfe6d1;background:var(--mint);border-radius:99px;padding:5px 12px}
+.win .body{display:grid;grid-template-columns:190px minmax(0,1fr);min-height:430px}
+.side{background:#f3f0e8;border-right:1px solid var(--line);padding:14px 10px;font-size:13px}
+.side .app{display:flex;gap:8px;align-items:center;font-weight:700;padding:4px 8px 14px}
+.side .app img{width:22px}
+.side .it{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;color:#33463c}
+.side .it.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600}
+.side .it b{width:18px;height:18px;border-radius:5px;display:inline-block}
+.side .badge{margin-left:auto;font-size:11px;color:var(--ink3)}
+.main{padding:22px 24px;min-width:0}
+.main h3{font-size:26px;letter-spacing:-.02em}
+.main .sub{font-size:13px;color:var(--ink3);margin-bottom:16px}
+.grid6{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mc{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff;min-width:0}
+.mc .k{font-size:12px;color:var(--ink2);display:flex;justify-content:space-between}
+.mc .v{font:700 26px var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.mc svg{width:100%;height:46px;display:block;margin:4px 0}
+.mc .f{display:grid;grid-template-columns:repeat(3,1fr);font-size:10.5px;color:var(--ink3)}
+.mc .f span b{display:block;color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
+.floater{position:absolute;font:600 13px var(--display);background:rgba(255,255,255,.75);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.9);border-radius:14px;padding:10px 14px;box-shadow:0 14px 30px -12px rgba(15,34,25,.3);animation:bob 6s ease-in-out infinite}
+.floater small{display:block;color:var(--ink3);font-weight:500}
+.floater.a{left:-24px;top:34%}.floater.b{right:-20px;top:16%;animation-delay:-2s}.floater.c{right:6%;bottom:-22px;animation-delay:-4s}
+@keyframes bob{50%{transform:translateY(-8px)}}
+.live{display:inline-flex;align-items:center;gap:6px}.live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green2);box-shadow:0 0 0 0 rgba(47,194,127,.6);animation:pulse 1.6s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(47,194,127,0)}}
+
+/* values */
+.values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:110px auto 0}
+.val{border-top:2px solid var(--ink);padding-top:16px}
+.val h4{font:600 12px var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--green)}
+.val strong{display:block;font:700 22px/1.2 var(--display);letter-spacing:-.02em;margin:8px 0 6px}
+.val p{font-size:15px;color:var(--ink2)}
+
+/* sections */
+section.block{padding:120px 0 0}
+.kicker{font:600 13px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+h2{font:700 clamp(36px,5vw,62px)/1.02 var(--display);letter-spacing:-.04em;margin:12px 0 16px;max-width:18ch}
+.intro{max-width:60ch;color:var(--ink2);font-size:19px}
+.feature{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:56px;align-items:center;margin-top:90px}
+.feature.flip{grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr)}
+.feature.flip .copy{order:2}
+.num{font:700 15px var(--mono);color:var(--ink3)}
+.feature h3{font:700 clamp(28px,3.2vw,40px)/1.08 var(--display);letter-spacing:-.03em;margin:10px 0 14px}
+.feature p{color:var(--ink2)}
+.feature ul{margin-top:16px;list-style:none;display:grid;gap:8px;font:500 15px var(--display)}
+.feature li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--green);margin-right:10px;vertical-align:1px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;font-family:var(--display);box-shadow:0 30px 60px -36px rgba(15,34,25,.4);min-width:0}
+
+/* performance mock */
+.perf{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px}
+.dev{display:grid;gap:4px;font-size:13px}
+.dev .g{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);margin:8px 6px 2px}
+.dev .d{display:flex;justify-content:space-between;padding:7px 10px;border-radius:9px}
+.dev .d.on{background:var(--mint);font-weight:600}
+.dev .d span{font-variant-numeric:tabular-nums;color:var(--ink2)}
+.cores{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:12px}
+.core{height:42px;border-radius:7px;background:#eef6f1;position:relative;overflow:hidden}
+.core i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(var(--green2),var(--green));transition:height .8s}
+.core.e i{background:linear-gradient(#8fd8ff,var(--blue))}
+.chart{height:150px;width:100%}
+
+/* processes mock */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--ink3);font-size:11.5px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid #f0ebe0;font-variant-numeric:tabular-nums;white-space:nowrap}
+td:first-child{white-space:normal}
+.ico{display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:8px}
+.barcell{display:flex;align-items:center;gap:8px}.barcell i{height:5px;border-radius:3px;background:var(--green);display:block}
+tr.sel td{background:var(--mint)}
+.sec td{font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.08em;background:#faf7f0}
+
+/* ai mock */
+.ai{background:linear-gradient(160deg,#0f2219,#163a2a);color:#e8f4ee;border:none}
+.ai .q{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.ai .q span{font-size:12px;border:1px solid rgba(255,255,255,.2);border-radius:99px;padding:5px 11px;color:#cfe8dc}
+.ai .q span.on{background:var(--green2);color:#062b1b;border-color:var(--green2);font-weight:600}
+.ai .ans{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:14px 16px;font-size:14px;min-height:220px}
+.ai .ans li{margin:0 0 8px 18px}
+.ai .ans b{color:#8ff0bf}
+.ai .meta{display:flex;justify-content:space-between;font-size:12px;color:#9bb8aa;margin-top:10px}
+.agents{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.agents span{font:600 13px var(--display);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px}
+.caret{display:inline-block;width:8px;height:15px;background:#8ff0bf;vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* bluetooth/apps mocks */
+.rows .r{display:grid;grid-template-columns:minmax(0,1fr) 90px 120px;align-items:center;padding:10px 6px;border-bottom:1px solid #f0ebe0;font-size:13.5px}
+.rows .r small{display:block;color:var(--ink3);font-size:11.5px}
+.sig{display:inline-flex;gap:2px;align-items:flex-end}.sig i{width:3px;border-radius:1px;background:var(--green)}.sig i.off{background:#d8d2c4}
+.tabs{display:flex;gap:18px;font-size:13px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.tabs span{padding:6px 0;color:var(--ink3)}.tabs span.on{color:var(--ink);border-bottom:2px solid var(--green);font-weight:600}
+.sw{width:30px;height:18px;border-radius:99px;background:var(--green);position:relative;display:inline-block}.sw::after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.off{background:#d8d2c4}.sw.off::after{right:auto;left:2px}
+
+/* more grid */
+.more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px;transition:transform .25s,box-shadow .25s}
+.tile:hover{transform:translateY(-4px);box-shadow:0 20px 40px -24px rgba(15,34,25,.35)}
+.tile .gl{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;margin-bottom:14px}
+.tile h4{font:700 19px var(--display);letter-spacing:-.01em;margin-bottom:6px}
+.tile p{font-size:15px;color:var(--ink2)}
+
+/* privacy */
+.privacy{margin-top:120px;background:var(--ink);color:#e8f1ec;border-radius:32px;padding:72px 6%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center}
+.privacy h2{color:#fff}.privacy .intro{color:#b8cbc1}
+.flows{display:grid;gap:10px;font:500 15px var(--display)}
+.flows div{display:flex;justify-content:space-between;gap:16px;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px 16px}
+.flows em{font-style:normal;color:#8ff0bf}.flows em.no{color:#ffb4c4}
+
+/* pricing */
+.pricing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:start;margin-top:30px}
+.price{background:var(--card);border:2px solid var(--ink);border-radius:28px;padding:32px;font-family:var(--display);box-shadow:10px 10px 0 var(--green)}
+.price .amt{font:700 72px/1 var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.price .per{color:var(--ink3);font-size:15px}
+.stepper{display:flex;align-items:center;gap:14px;margin:22px 0;font-size:15px}
+.stepper button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:18px;cursor:pointer}
+.stepper output{font:700 20px var(--display);min-width:2ch;text-align:center}
+.price ul{list-style:none;margin-top:20px;display:grid;gap:8px;font-size:15px}
+.price li::before{content:"✓  ";color:var(--green);font-weight:700}
+.fine{font-size:14px;color:var(--ink3);margin-top:16px}
+
+/* faq */
+.faq{margin-top:30px;border-top:1px solid var(--line);max-width:860px}
+details{border-bottom:1px solid var(--line);padding:20px 0}
+summary{font:600 19px var(--display);cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:20px}
+summary::after{content:"+";font-weight:400;color:var(--green);transition:transform .2s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin-top:10px;color:var(--ink2);max-width:70ch}
+
+/* final */
+.final{text-align:center;padding:140px 0 40px}
+.final img{width:120px;margin-bottom:12px}
+.final h2{margin:12px auto 14px}
+footer{border-top:1px solid var(--line);margin-top:60px;padding:48px 0 30px;font:15px var(--display);color:var(--ink2)}
+footer .cols{display:grid;grid-template-columns:2fr repeat(3,1fr);gap:24px}
+footer h5{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);margin-bottom:10px}
+footer ul{list-style:none;display:grid;gap:6px}footer a{text-decoration:none}footer a:hover{color:var(--green)}
+footer .base{display:flex;justify-content:space-between;margin-top:36px;font-size:13px;color:var(--ink3);flex-wrap:wrap;gap:10px}
+
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .8s ease,transform .8s cubic-bezier(.2,.8,.2,1)}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+@media (max-width:900px){
+  nav ul{display:none}.win .body{grid-template-columns:1fr}.side{display:none}
+  .grid6{grid-template-columns:repeat(2,minmax(0,1fr))}.values{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .feature,.feature.flip,.privacy,.pricing{grid-template-columns:1fr}.feature.flip .copy{order:0}
+  .more{grid-template-columns:1fr}.perf{grid-template-columns:1fr}.floater{display:none}footer .cols{grid-template-columns:1fr 1fr}
+}
+@media print{nav,.banner,.floater{display:none}.reveal{opacity:1;transform:none}section.block{padding-top:40px}.feature,.tile,.price,details{break-inside:avoid}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="banner">Launch week: Vigil is <b>$12</b> per Mac instead of $24, through 30 November.</div>
+
+<nav id="nav"><div class="wrap">
+  <a class="brand" href="#top"><img src="icon.svg" alt="">Vigil</a>
+  <ul><li><a href="#features">Features</a></li><li><a href="#ai">Ask AI</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li></ul>
+  <div class="nav-cta"><a class="btn" href="#download">Download</a><a class="btn primary" href="#pricing">Buy Vigil</a></div>
+</div></nav>
+
+<main id="main">
+<header class="hero wrap" id="top">
+  <span class="eyebrow">● Native macOS system monitor</span>
+  <h1>Keep watch over <em>your Mac.</em></h1>
+  <p class="lede">Vigil shows what every core, sensor, disk, network link and process is doing right now, remembers the last 30 days, and when something's off, asks the AI agent you already use what to do about it.</p>
+  <div class="ctas" id="download"><a class="btn primary lg" href="#pricing">Buy Vigil · from $12</a><a class="btn lg" href="#pricing">Try free for 14 days</a></div>
+  <ul class="ticks"><li>Pay once</li><li>14-day refund</li><li>macOS 13 or later · Apple silicon and Intel</li></ul>
+
+  <div class="stage">
+    <div class="win" role="img" aria-label="Vigil Summary page: CPU, memory, GPU, temperature, network and disk cards with live charts">
+      <div class="bar"><div class="dots"><i></i><i></i><i></i></div><span class="ask">✨ Ask AI ⌘J</span><span class="search">Search ⌘K</span></div>
+      <div class="body">
+        <div class="side">
+          <div class="app"><img src="icon.svg" alt="">Vigil</div>
+          <div class="it on"><b style="background:var(--green)"></b>Summary</div>
+          <div class="it"><b style="background:var(--blue)"></b>Performance</div>
+          <div class="it"><b style="background:var(--violet)"></b>Processes<span class="badge" id="pcount">612</span></div>
+          <div class="it"><b style="background:var(--yellow)"></b>Apps</div>
+          <div class="it"><b style="background:var(--aqua)"></b>Bluetooth</div>
+          <div class="it"><b style="background:var(--magenta)"></b>Cleanup</div>
+          <div class="it"><b style="background:#8a978f"></b>Disk space</div>
+        </div>
+        <div class="main">
+          <h3>Summary</h3>
+          <div class="sub"><span class="live">Live</span> · MacBook Pro · M4 Pro · 14 cores · 48 GB</div>
+          <div class="grid6" id="cards"></div>
+        </div>
+      </div>
+    </div>
+    <div class="floater a">Package power<br><span id="pw">6.4 W</span><small>CPU 3.1 · GPU 1.8</small></div>
+    <div class="floater b">CPU die<br><span id="tp">52.3 °C</span><small>12 sensors</small></div>
+    <div class="floater c">✨ "Quit Docker Desktop: it's using 4.1 GB while idle."</div>
+  </div>
+</header>
+
+<div class="wrap values">
+  <div class="val reveal"><h4>Swift + SwiftUI</h4><strong>Truly native.</strong><p>No web views, no Electron. Real Mac controls, Liquid Glass on macOS 26 and later.</p></div>
+  <div class="val reveal"><h4>Featherweight</h4><strong>Barely a blip.</strong><p>Detailed sampling runs only for the page you're looking at, and slows down in the background.</p></div>
+  <div class="val reveal"><h4>Private</h4><strong>Data stays home.</strong><p>History lives in a local database. Nothing is uploaded unless you press Ask AI.</p></div>
+  <div class="val reveal"><h4>Ask AI</h4><strong>Advice, not just charts.</strong><p>Claude Code, Codex, Cursor, Pi or a local Ollama model reads the page and tells you what to fix.</p></div>
+</div>
+
+<section class="block wrap" id="features">
+  <span class="kicker">What it shows</span>
+  <h2 class="reveal">The parts of your Mac you never get to see.</h2>
+  <p class="intro reveal">Activity Monitor tells you a number. Vigil tells you which core, which disk, which app, and how that compares with yesterday.</p>
+
+  <div class="feature reveal">
+    <div class="copy"><span class="num">01 · Performance</span>
+      <h3>One page per piece of hardware.</h3>
+      <p>Pick the CPU, memory, GPU, Neural Engine, a single disk or one network link and get its own live chart over 1, 5 or 30 minutes, with the apps leaning on it hardest underneath.</p>
+      <ul><li>Performance and efficiency cores shown separately</li><li>Power split across CPU, GPU, Neural Engine and memory</li><li>Every temperature sensor and SMART health</li></ul>
+    </div>
+    <div class="panel perf">
+      <div class="dev">
+        <div class="g">Compute</div>
+        <div class="d on">CPU<span id="pcpu">23%</span></div><div class="d">Memory<span>31.2 GB</span></div><div class="d">GPU<span>12%</span></div><div class="d">Neural Engine<span>0.2 W</span></div>
+        <div class="g">Storage</div><div class="d">Macintosh HD<span>84 MB/s</span></div>
+        <div class="g">Network &amp; power</div><div class="d">Wi‑Fi<span>2.4 MB/s</span></div><div class="d">Power<span>6.4 W</span></div>
+      </div>
+      <div style="min-width:0"><div style="display:flex;justify-content:space-between;font-size:13px;color:var(--ink2)"><b style="color:var(--ink)">CPU · last 5 min</b><span><span style="color:var(--aqua)">■</span> User <span style="color:#e8762c">■</span> System</span></div>
+        <svg class="chart" id="perfchart" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+        <div class="cores" id="cores"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="feature flip reveal">
+    <div class="copy"><span class="num">02 · Processes</span>
+      <h3>Catch the process that's eating your battery.</h3>
+      <p>A live tree or flat list with CPU, memory, threads, disk traffic, power and wakeups per process. Select one for its own chart and details, then quit it, force quit it, pause it, change its priority or take a sample.</p>
+      <ul><li>Apps and background processes grouped apart</li><li>Quit a process and everything it started</li><li>"No access" shown honestly, never as 0%</li></ul>
+    </div>
+    <div class="panel"><table>
+      <thead><tr><th>Process</th><th>CPU</th><th>Memory</th><th>Power</th><th>Wakeups</th></tr></thead>
+      <tbody id="proc"></tbody></table></div>
+  </div>
+
+  <div class="feature reveal" id="ai">
+    <div class="copy"><span class="num">03 · Ask AI</span>
+      <h3>Ask the agent you already use.</h3>
+      <p>Press ⌘J on any page. Vigil writes a plain-text summary of what you're looking at, hands it to your own AI agent, and shows back ranked recommendations that quote your actual numbers and point to the button that fixes it.</p>
+      <div class="agents"><span>Claude Code</span><span>Codex</span><span>Cursor</span><span>Pi</span><span>Ollama · on-device</span><span>Your own command</span></div>
+      <ul><li>Agents run read-only, in an empty folder</li><li>Vigil never runs what the agent suggests</li><li>See exactly what was sent, with your name hidden</li></ul>
+    </div>
+    <div class="panel ai">
+      <div style="display:flex;justify-content:space-between;font-weight:600"><span>✨ Ask AI · Processes</span><span style="color:#9bb8aa">Claude Code ▾</span></div>
+      <div class="q"><span class="on">Which processes can I safely quit?</span><span>Anything suspicious?</span><span>What's using energy?</span></div>
+      <div class="ans" id="ans"></div>
+      <div class="meta"><span>☁ Sent to Claude Code's provider</span><span>What was sent · Copy</span></div>
+    </div>
+  </div>
+
+  <div class="feature flip reveal">
+    <div class="copy"><span class="num">04 · Apps</span>
+      <h3>What's installed, and what launches behind your back.</h3>
+      <p>Every app with its version, where it came from, its signed developer, when you last opened it and how much space it really takes. The Startup tab lists the agents, daemons and extensions apps left behind, linked to their owner, with a switch where macOS allows one.</p>
+    </div>
+    <div class="panel">
+      <div class="tabs"><span>Installed · 148</span><span class="on">Startup · 23</span></div>
+      <div class="rows">
+        <div class="r"><div>com.adobe.ccxprocess<small>Launch agent · Adobe Creative Cloud</small></div><span>Agent</span><span><i class="sw"></i></span></div>
+        <div class="r"><div>us.zoom.updater<small>Launch daemon · zoom.us</small></div><span>Daemon</span><span><i class="sw off"></i></span></div>
+        <div class="r"><div>com.docker.vmnetd<small>Launch daemon · Docker</small></div><span>Daemon</span><span><i class="sw"></i></span></div>
+        <div class="r"><div>LittleSnitch.network<small>System extension · Little Snitch</small></div><span>Extension</span><span style="font-size:12px;color:var(--ink3)">System Settings</span></div>
+        <div class="r"><div>com.google.keystone<small>Launch agent · no owning app found</small></div><span>Agent</span><span><i class="sw off"></i></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="feature reveal">
+    <div class="copy"><span class="num">05 · Bluetooth</span>
+      <h3>Signal and battery for everything you've paired.</h3>
+      <p>See each device's signal strength and charge, including each earbud and the case. Connect, disconnect, rename or forget a device, scan for new ones nearby, and get a warning before you forget the only keyboard you have.</p>
+    </div>
+    <div class="panel"><div class="rows">
+      <div class="r" style="color:var(--ink3);font-size:11.5px"><span>Connected · 3</span><span>Signal</span><span>Battery</span></div>
+      <div class="r"><div>Studio AirPods Pro<small>AirPods · Audio</small></div><span class="sig"><i style="height:5px"></i><i style="height:8px"></i><i style="height:11px"></i><i style="height:14px"></i></span><span>L 82% · R 79%</span></div>
+      <div class="r"><div>Magic Keyboard<small>Keyboard</small></div><span class="sig"><i style="height:5px"></i><i style="height:8px"></i><i style="height:11px"></i><i class="off" style="height:14px"></i></span><span>64%</span></div>
+      <div class="r"><div>MX Master 3S<small>Mouse / trackpad</small></div><span class="sig"><i style="height:5px"></i><i style="height:8px"></i><i class="off" style="height:11px"></i><i class="off" style="height:14px"></i></span><span style="color:var(--magenta);font-weight:600">12%</span></div>
+    </div></div>
+  </div>
+
+  <h2 class="reveal" style="margin-top:120px">Plus the tools you'd install separately.</h2>
+  <div class="more">
+    <div class="tile reveal"><div class="gl" style="background:#ffe3ec">🧹</div><h4>Cleanup</h4><p>App, browser and developer caches, leftovers from deleted apps, old logs and stale simulators. Anything risky goes to Review instead, and project folders are never touched.</p></div>
+    <div class="tile reveal"><div class="gl" style="background:#e6efff">▦</div><h4>Disk space map</h4><p>A treemap of any disk or folder that counts hard links and APFS clones once. Drill in, select several, move them to the Trash or export a CSV.</p></div>
+    <div class="tile reveal"><div class="gl" style="background:var(--mint)">⏱</div><h4>30 days of history</h4><p>Rank the apps that used the most CPU, memory, energy, disk or network over the last hour, day, week or month.</p></div>
+    <div class="tile reveal"><div class="gl" style="background:#fff1cc">⌘</div><h4>Search everything</h4><p>⌘K finds any process, app, disk or setting and jumps straight to it.</p></div>
+    <div class="tile reveal"><div class="gl" style="background:#efe9ff">◐</div><h4>Menu bar readout</h4><p>CPU and memory at a glance, with a quick panel of live tiles and top apps one click away.</p></div>
+    <div class="tile reveal"><div class="gl" style="background:#dff6f8">🌐</div><h4>Yours, your way</h4><p>English, Spanish, French or German without restarting. Light, dark or automatic, your accent colour, and four monitoring profiles from Battery saver to Diagnostic.</p></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="privacy reveal">
+    <div><span class="kicker" style="color:#8ff0bf">Privacy</span><h2>Watches your Mac. Not you.</h2>
+      <p class="intro">Here's everything that ever leaves the machine, and when.</p></div>
+    <div class="flows">
+      <div>Monitoring data and history<em class="no">Never sent</em></div>
+      <div>License check<em>Activate, check, deactivate only</em></div>
+      <div>Update check<em>At most once a day, signature verified</em></div>
+      <div>Ask AI<em>Only when you press it, to the agent you chose</em></div>
+      <div>Ask AI with Ollama<em class="no">Stays on this Mac</em></div>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="pricing">
+  <span class="kicker">Pricing</span>
+  <h2 class="reveal">Buy it once. It's yours.</h2>
+  <div class="pricing">
+    <div class="price reveal">
+      <div style="font:600 13px var(--display);color:var(--green);letter-spacing:.08em;text-transform:uppercase">Launch price</div>
+      <div><span class="amt" id="amt">$12</span> <s style="color:var(--ink3)" id="was">$24</s></div>
+      <div class="per">one-time · <span id="permac">$12 per Mac</span></div>
+      <div class="stepper"><span>Macs</span><button aria-label="Fewer Macs" onclick="seats(-1)">−</button><output id="n">1</output><button aria-label="More Macs" onclick="seats(1)">+</button></div>
+      <a class="btn primary lg" href="#pricing" style="width:100%;justify-content:center" id="buy">Buy Vigil · $12</a>
+      <ul><li>All features, and every update for as long as Vigil exists</li><li>One key covers all your seats; move a seat to a new Mac in a click</li><li>Signed and notarized by Apple</li><li>14-day refund, no questions</li></ul>
+    </div>
+    <div class="reveal">
+      <p class="intro">No subscription, no account wall, no feature tiers. Ask AI costs nothing extra: it runs on the agent subscription you already have, or free on your own Mac with Ollama.</p>
+      <p class="fine">Prices in USD. Checkout shows the final price in your currency, including any sales tax or VAT.</p>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="faq">
+  <span class="kicker">FAQ</span>
+  <h2 class="reveal">Good questions.</h2>
+  <div class="faq">
+    <details><summary>Do I need an AI subscription to use Vigil?</summary><p>No. Ask AI is optional and you can switch it off. If you use it, Vigil runs an agent you already have (Claude Code, Codex, Cursor or Pi) under your own account, or a free local model through Ollama.</p></details>
+    <details><summary>Can the AI change anything on my Mac?</summary><p>No. Each agent runs once in its read-only mode inside an empty folder, and Vigil never executes its suggestions. You read the advice and press the buttons yourself.</p></details>
+    <details><summary>How do seats work?</summary><p>Each Mac you activate uses one seat, and reactivating the same Mac doesn't use another. To move to a new Mac, deactivate the old one in Settings › License and the seat frees up instantly.</p></details>
+    <details><summary>Does Vigil need to be online?</summary><p>Only to activate and to check the license now and then. If it can't connect it keeps working for 30 days. Monitoring data never leaves your Mac.</p></details>
+    <details><summary>What do I need to run it?</summary><p>macOS 13 Ventura or later, on Apple silicon or Intel. Some readings, such as other users' processes and per-process energy, need the optional helper you can turn on in Settings.</p></details>
+    <details><summary>I lost my license key.</summary><p>It's in your receipt email. You can also sign in on the account page with the email you bought with to see every key.</p></details>
+  </div>
+</section>
+
+<section class="final wrap">
+  <img src="icon.svg" alt="Vigil app icon">
+  <h2 class="reveal">Stop wondering what your Mac is up to.</h2>
+  <p class="intro" style="margin:auto">Every core, sensor, disk and process, plus an advisor that tells you what to do next. Pay once.</p>
+  <div class="ctas" style="display:flex;gap:12px;justify-content:center;margin:30px 0 14px"><a class="btn primary lg" href="#pricing">Buy Vigil · from $12</a><a class="btn lg" href="#download">Download free trial</a></div>
+  <ul class="ticks"><li>Pay once</li><li>14-day refund</li><li>macOS 13 or later</li></ul>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <div class="cols">
+    <div><a class="brand" href="#top"><img src="icon.svg" alt="">Vigil</a><p style="margin-top:10px;max-width:30ch">A native system monitor for macOS, with an AI advisor built in.</p></div>
+    <div><h5>Product</h5><ul><li><a href="#features">Features</a></li><li><a href="#ai">Ask AI</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#">Changelog</a></li></ul></div>
+    <div><h5>Support</h5><ul><li><a href="#faq">FAQ</a></li><li><a href="#">Your licenses</a></li><li><a href="mailto:support@example.com">support@example.com</a></li></ul></div>
+    <div><h5>Legal</h5><ul><li><a href="#">Privacy</a></li><li><a href="#">Terms</a></li><li><a href="#">Refunds</a></li></ul></div>
+  </div>
+  <div class="base"><span>© 2026 Vigil</span><span>English · Español · Français · Deutsch</span></div>
+</div></footer>
+
+<script>
+const $=s=>document.querySelector(s), R=(a,b)=>a+Math.random()*(b-a);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Summary cards with live sparklines
+const cards=[
+ {k:'CPU',c:'#13985f',v:()=>Math.round(R(14,34))+'%',f:[['User','14%'],['System','7%'],['Avg today','18%']],lo:10,hi:40},
+ {k:'Memory',c:'#7b61ff',v:()=>R(30.6,31.6).toFixed(1)+' GB',f:[['App','19.4 GB'],['Wired','4.8 GB'],['Compressed','2.1 GB']],lo:60,hi:70},
+ {k:'GPU',c:'#e8a500',v:()=>Math.round(R(6,18))+'%',f:[['Memory','3.2 GB'],['Cores','20'],['Peak','41%']],lo:4,hi:22},
+ {k:'Temperature',c:'#d6336c',v:()=>R(50,55).toFixed(1)+' °C',f:[['CPU die','52 °C'],['Fans','Off'],['Sensors','12']],lo:45,hi:58},
+ {k:'Network',c:'#2f7ef5',v:()=>R(1.2,3.8).toFixed(1)+' MB/s',f:[['Today','3.1 GB'],['7 days','24 GB'],['30 days','96 GB']],lo:0,hi:40},
+ {k:'Disk',c:'#14a8b8',v:()=>Math.round(R(40,120))+' MB/s',f:[['Free','412 GB'],['Read','61 MB/s'],['Write','23 MB/s']],lo:0,hi:60}
+];
+const series=cards.map(c=>Array.from({length:40},()=>R(c.lo,c.hi)));
+$('#cards').innerHTML=cards.map((c,i)=>`<div class="mc"><div class="k"><span>${c.k}</span><span style="color:${c.c}">●</span></div>
+ <div class="v" id="v${i}">${c.v()}</div><svg viewBox="0 0 200 46" preserveAspectRatio="none"><path id="a${i}" fill="${c.c}" fill-opacity=".12"/><path id="l${i}" fill="none" stroke="${c.c}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+ <div class="f">${c.f.map(x=>`<span>${x[0]}<b>${x[1]}</b></span>`).join('')}</div></div>`).join('');
+function spark(i){const s=series[i],c=cards[i],n=s.length;let d='';s.forEach((y,x)=>{const px=x/(n-1)*200,py=44-(y-c.lo)/(c.hi-c.lo)*40;d+=(x?'L':'M')+px.toFixed(1)+' '+py.toFixed(1)});
+ $('#l'+i).setAttribute('d',d);$('#a'+i).setAttribute('d',d+' L200 46 L0 46Z')}
+cards.forEach((_,i)=>spark(i));
+
+// Performance chart + cores
+const user=Array.from({length:60},()=>R(10,22)), sys=Array.from({length:60},()=>R(4,10));
+function perf(){const p=a=>a.map((y,x)=>(x?'L':'M')+(x/59*600).toFixed(1)+' '+(146-y*3.6).toFixed(1)).join('');
+ $('#perfchart').innerHTML=[0,1,2,3].map(g=>`<line x1="0" x2="600" y1="${10+g*45}" y2="${10+g*45}" stroke="#eee7da"/>`).join('')+
+ `<path d="${p(user)} L600 150 L0 150Z" fill="#14a8b8" fill-opacity=".1"/><path d="${p(user)}" fill="none" stroke="#14a8b8" stroke-width="2" vector-effect="non-scaling-stroke"/><path d="${p(sys)}" fill="none" stroke="#e8762c" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+$('#cores').innerHTML=Array.from({length:12},(_,i)=>`<div class="core ${i>=10?'e':''}" title="${i<10?'Performance':'Efficiency'} core ${i+1}"><i style="height:${R(8,60)}%"></i></div>`).join('');
+perf();
+
+// Process table
+const procs=[['sec','Applications'],['Docker Desktop','#2f7ef5',8.4,'4.1 GB','1.9 W',212],['Safari','#14a8b8',6.1,'2.8 GB','0.9 W',88],['Figma','#d6336c',4.7,'1.9 GB','0.7 W',61],['Xcode','#2f7ef5',2.2,'3.4 GB','0.3 W',19],
+ ['sec','Background processes'],['WindowServer','#8a978f',5.3,'612 MB','0.8 W',540],['mds_stores','#8a978f',3.9,'288 MB','0.5 W',140],['com.docker.backend','#8a978f',3.1,'1.2 GB','0.4 W',96]];
+function procTable(){$('#proc').innerHTML=procs.map(p=>p[0]==='sec'?`<tr class="sec"><td colspan="5">${p[1]}</td></tr>`:
+ `<tr class="${p[0]==='Docker Desktop'?'sel':''}"><td><span class="ico" style="background:${p[1]}"></span>${p[0]}</td><td><span class="barcell"><i style="width:${p[2]*5}px"></i>${p[2].toFixed(1)}%</span></td><td>${p[3]}</td><td>${p[4]}</td><td>${p[5]}/s</td></tr>`).join('')}
+procTable();
+
+// Ask AI typing demo
+const answer=[
+ '<b>1. Docker Desktop: quit it when you\'re not using containers.</b> It and com.docker.backend hold <b>5.3 GB</b> and wake the CPU 308 times a second while idle. Select it in Processes › Quit.',
+ '<b>2. mds_stores is indexing (3.9% CPU).</b> This is Spotlight and is normal after big file changes. Leave it; it settles on its own.',
+ '<b>3. WindowServer at 5.3% is fine</b> with two external displays. No action needed.',
+ '<b>Overall:</b> memory pressure is normal and nothing looks suspicious.'];
+let typed=false;
+function typeAnswer(){if(typed)return;typed=true;const el=$('#ans');const html='<ul>'+answer.map(a=>'<li>'+a+'</li>').join('')+'</ul>';
+ if(reduce){el.innerHTML=html;return}
+ let i=0;const plain=html;(function step(){i=Math.min(plain.length,i+3);let s=plain.slice(0,i);if(s.lastIndexOf('<')>s.lastIndexOf('>'))s=s.slice(0,s.lastIndexOf('<'));
+  el.innerHTML=s+'<span class="caret"></span>';if(i<plain.length)setTimeout(step,14);else el.innerHTML=plain})()}
+
+// Live ticks
+if(!reduce)setInterval(()=>{
+ cards.forEach((c,i)=>{series[i].shift();series[i].push(R(c.lo,c.hi));spark(i);$('#v'+i).textContent=c.v()});
+ user.shift();user.push(R(10,22));sys.shift();sys.push(R(4,10));perf();$('#pcpu').textContent=Math.round(user[59]+sys[59])+'%';
+ document.querySelectorAll('.core i').forEach(e=>e.style.height=R(6,70)+'%');
+ $('#pw').textContent=R(5.6,7.4).toFixed(1)+' W';$('#tp').textContent=R(50.5,54.5).toFixed(1)+' °C';$('#pcount').textContent=600+Math.round(R(0,25));
+},1200);
+
+// Reveal on scroll
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');if(e.target.querySelector('#ans'))typeAnswer();io.unobserve(e.target)}}),{threshold:.15});
+document.querySelectorAll('.reveal').forEach(e=>io.observe(e));
+addEventListener('scroll',()=>$('#nav').classList.toggle('scrolled',scrollY>10),{passive:true});
+
+// Seats
+let n=1;function seats(d){n=Math.max(1,Math.min(20,n+d));$('#n').textContent=n;const t=12*n;
+ $('#amt').textContent='$'+t;$('#was').textContent='$'+24*n;$('#permac').textContent='$12 per Mac';$('#buy').textContent='Buy Vigil · $'+t}
+</script>
+</body>
+</html>
