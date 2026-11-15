@@ -1,6 +1,40 @@
 import AppKit
 import SwiftUI
 
+struct SidebarAskAICard: View {
+    let page: Page
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Vigil AI", systemImage: "sparkles")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.inkSecondary)
+            Text("Get recommendations for \(page.title).")
+                .font(.caption2)
+                .foregroundStyle(Theme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if prefs.aiEnabled {
+                Button("Ask AI…") { open = true }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.brand)
+                    .controlSize(.small)
+                    .popover(isPresented: $open, arrowEdge: .trailing) {
+                        AskAIPanel(page: page)
+                    }
+            } else {
+                Text("Enable AI in Settings.")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.inkMuted)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tileSurface()
+    }
+}
+
 /// Toolbar button that opens Ask AI for the page on screen.
 struct AskAIButton: View {
     let page: Page

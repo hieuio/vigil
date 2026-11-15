@@ -51,6 +51,11 @@ struct ContentView: View {
                             Spacer()
                             SidebarCountBadge(page: p)
                         }
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(nav.page == p ? Theme.brand.opacity(0.14) : Color.clear)
+                                .padding(.horizontal, 6)
+                        )
                         .tag(p)
                     }
                     .onMove { from, to in
@@ -70,6 +75,9 @@ struct ContentView: View {
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
+                        SidebarAskAICard(page: nav.page)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 8)
                         SidebarTopConsumer()
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
