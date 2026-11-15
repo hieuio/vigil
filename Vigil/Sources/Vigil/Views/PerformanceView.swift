@@ -69,7 +69,8 @@ struct PerformanceView: View {
             Section("Storage") {
                 ForEach(Array(monitor.diskIO.enumerated()), id: \.element.id) { i, d in
                     deviceRow("Disk \(i)", d.model,
-                              "R \(Format.rate(d.readPerSec))  W \(Format.rate(d.writePerSec))", .disk, monitor.diskHistory,
+                              "R \(Format.rate(d.readPerSec))  W \(Format.rate(d.writePerSec))", .disk,
+                              monitor.diskHistories[d.name] ?? History(capacity: 1),
                               tag: .disk(d.name))
                 }
             }
@@ -161,7 +162,7 @@ struct PerformanceView: View {
             header("Disk", [d?.model, bsd].compactMap { $0 }.joined(separator: " · "),
                    stats: [("Read", Format.rate(d?.readPerSec ?? 0)), ("Write", Format.rate(d?.writePerSec ?? 0))],
                    headline: nil, metric: .disk)
-            chartPanel(monitor.diskHistory, .disk, format: Format.rate)
+            chartPanel(monitor.diskHistories[bsd] ?? History(capacity: 1), .disk, format: Format.rate)
             volumesPanel
             AppUseTable(title: "Disk use by app", rows: monitor.processes,
                         value: { $0.diskReadPerSec + $0.diskWritePerSec }, format: Format.rate, color: Theme.Metric.disk.color)

@@ -23,6 +23,7 @@ final class SystemMonitor: ObservableObject {
     private(set) var volumes: [VolumeInfo] = []
     private(set) var diskIO: [DiskIORate] = []
     private(set) var diskHistory = History<Double>(capacity: 1800)
+    private(set) var diskHistories: [String: History<Double>] = [:]
     private(set) var diskHealth: [URL: DiskHealth] = [:]
     private(set) var processes: [ProcessRow] = []
     private(set) var battery: BatteryInfo?
@@ -168,6 +169,10 @@ final class SystemMonitor: ObservableObject {
             }
             self.networkHistory.append(net.reduce(0) { $0 + $1.bytesInPerSec + $1.bytesOutPerSec })
             self.diskIO = io
+            for d in io {
+                self.diskHistories[d.name, default: History<Double>(capacity: 1800)]
+                    .append(d.readPerSec + d.writePerSec)
+            }
             self.diskHistory.append(io.reduce(0) { $0 + $1.readPerSec + $1.writePerSec })
             self.volumes = vols
             self.battery = batt

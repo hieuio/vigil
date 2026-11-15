@@ -158,14 +158,32 @@ final class DiskIOSampler {
             defer { IOObjectRelease(child) }
             guard let bsd = IORegistryEntryCreateCFProperty(child, "BSD Name" as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue() as? String else { continue }
+            // Prefer whole disks (disk0); skip slices (disk0s1) when IOMedia reports them.
+            let wholeProp = IORegistryEntryCreateCFProperty(child, "Whole" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue()
+            let isWhole: Bool = {
+                if let b = wholeProp as? Bool { return b }
+                if let n = wholeProp as? NSNumber { return n.boolValue }
+                return bsd.range(of: #"^disk\d+$"#, options: .regularExpression) != nil
+            }()
+            guard isWhole else { continue }
+
             var parent: io_registry_entry_t = 0
             var model = bsd
+            var virtual = false
             if IORegistryEntryGetParentEntry(driver, kIOServicePlane, &parent) == KERN_SUCCESS {
                 let chars = IORegistryEntryCreateCFProperty(parent, "Device Characteristics" as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue() as? [String: Any]
                 if let name = chars?["Product Name"] as? String { model = name.trimmingCharacters(in: .whitespaces) }
+                let proto = IORegistryEntryCreateCFProperty(parent, "Protocol Characteristics" as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? [String: Any]
+                let interconnect = (proto?["Physical Interconnect"] as? String) ?? ""
+                // Mounted .dmg / sparsebundle / other virtual media clutter Performance.
+                virtual = model.localizedCaseInsensitiveContains("Disk Image")
+                    || interconnect.localizedCaseInsensitiveContains("Virtual")
                 IOObjectRelease(parent)
             }
+            if virtual { continue }
 
             next[bsd] = (read, write, now)
             if let old = previous[bsd] {
