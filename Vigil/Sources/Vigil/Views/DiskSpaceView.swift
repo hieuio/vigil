@@ -18,82 +18,102 @@ struct DiskSpaceView: View {
     @State private var index: [URL: DiskNode] = [:]
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(
+                title: L("Disk space"),
+                subtitle: root.map { "\(Format.bytes($0.size)) · \(scanner.filesScanned) files" }
+                    ?? "Scan a disk or folder to see what takes up space"
+            ) {
+                HStack(spacing: 8) {
+                    Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
+                        ForEach(monitor.volumes) { v in Button(v.name) { scanTarget = v.url } }
+                        Divider()
+                        Button("Home folder") { scanTarget = FileManager.default.homeDirectoryForCurrentUser }
+                        Button("Choose Folder…") {
+                            let p = NSOpenPanel()
+                            p.canChooseDirectories = true
+                            p.canChooseFiles = false
+                            if p.runModal() == .OK, let url = p.url { scanTarget = url }
+                        }
+                    }
+                    .frame(width: 160)
+
+                    if scanning {
+                        ProgressView().controlSize(.small)
+                        Button("Stop") { scanner.cancel() }
+                            .glassButtonStyle()
+                    } else {
+                        Button(L("Scan"), action: scan)
+                            .tint(Theme.brand)
+                    }
+
+                    if root != nil {
+                        TextField(L("Search"), text: $filter)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 160)
+                    }
+
+                    Button(L("Export CSV")) { exportCSV() }
+                        .glassButtonStyle()
+                        .disabled(root == nil)
+
+                    Button(L("Move to Trash") + "…") { confirmTrash = true }
+                        .tint(Theme.brand)
+                        .disabled(selected.isEmpty)
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
+
             if let current {
                 HSplitView {
-                    folderTree.frame(minWidth: 220, idealWidth: 280, maxWidth: 380)
+                    folderTree.frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
                     VStack(spacing: 0) {
                         breadcrumb(current)
                         Treemap(nodes: visibleChildren(current), selected: $selected) { node in
-                            if node.isDirectory, !node.children.isEmpty { self.current = node; selected = [] }
+                            if node.isDirectory, !node.children.isEmpty {
+                                self.current = node
+                                selected = []
+                            }
                         }
                         .id(refreshToken)
                     }
+                    .frame(minWidth: 400)
                 }
             } else {
                 VStack(spacing: 12) {
                     if scanning {
                         ProgressView().tint(Theme.brand)
-                        Text(progress).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
+                        Text(progress)
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     } else {
-                        Image(systemName: "square.grid.3x3.square").font(.system(size: 44)).foregroundStyle(Theme.inkMuted)
+                        Image(systemName: "square.grid.3x3.square")
+                            .font(.system(size: 44))
+                            .foregroundStyle(Theme.inkMuted)
                         Text("Pick a disk or folder and scan it to see what takes up space.")
                             .foregroundStyle(Theme.inkSecondary)
                         Text("Grant Full Disk Access in Settings for complete results.")
-                            .font(.caption).foregroundStyle(Theme.inkMuted)
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkMuted)
                     }
                 }
                 .padding(Theme.tilePadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .tileSurface()
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
             }
         }
         .aiContext(.diskSpace) { AISnapshot.diskSpace(root: root, current: current, volumes: monitor.volumes) }
-        .alert("Move \(selected.count) items to the Trash?", isPresented: $confirmTrash) {
-            Button(L("Move to Trash"), role: .destructive, action: trashSelected)
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text(Format.bytes(selectedNodes.reduce(0) { $0 + $1.size }) + " will be moved to the Trash.")
-        }
-    }
-
-    private var toolbar: some View {
-        HStack {
-            Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
-                ForEach(monitor.volumes) { v in Button(v.name) { scanTarget = v.url } }
-                Divider()
-                Button("Home folder") { scanTarget = FileManager.default.homeDirectoryForCurrentUser }
-                Button("Choose Folder…") {
-                    let p = NSOpenPanel()
-                    p.canChooseDirectories = true
-                    p.canChooseFiles = false
-                    if p.runModal() == .OK, let url = p.url { scanTarget = url }
-                }
-            }
-            .frame(width: 180)
-            if scanning {
-                Button("Stop") { scanner.cancel() }
-            } else {
-                Button(L("Scan"), action: scan)
-            }
-            if root != nil {
-                TextField(L("Search"), text: $filter).textFieldStyle(.roundedBorder).frame(width: 200)
-            }
-            Spacer()
-            if let root {
-                Text("\(Format.bytes(root.size)) · \(scanner.filesScanned) files")
-                    .foregroundStyle(Theme.inkSecondary)
-            }
-            Button(L("Export CSV")) { exportCSV() }.disabled(root == nil)
-            Button(L("Move to Trash") + "…") { confirmTrash = true }
-                .tint(Theme.brand)
-                .disabled(selected.isEmpty)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Theme.tile)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.tileBorder).frame(height: 1)
-        }
+        .destructiveConfirm(
+            "Move \(selected.count) items to the Trash?",
+            isPresented: $confirmTrash,
+            confirmTitle: L("Move to Trash"),
+            message: Format.bytes(selectedNodes.reduce(0) { $0 + $1.size }) + " will be moved to the Trash.",
+            action: trashSelected
+        )
     }
 
     private func breadcrumb(_ node: DiskNode) -> some View {
@@ -133,7 +153,8 @@ struct DiskSpaceView: View {
                 }
             }
         }
-        .background(Theme.tile)
+        .listStyle(.sidebar)
+        .accentColor(Theme.brand)
     }
 
     private func treeRow(_ node: DiskNode, showPath: Bool = false) -> some View {
