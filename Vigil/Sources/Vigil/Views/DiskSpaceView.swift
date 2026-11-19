@@ -250,22 +250,30 @@ struct Treemap: View {
 
     private func tile(_ node: DiskNode, _ rect: CGRect) -> some View {
         let isSelected = selected.contains(node.url)
+        let gap: CGFloat = 2
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(color(for: node).opacity(isSelected ? 0.95 : 0.7))
-            RoundedRectangle(cornerRadius: 3)
-                .stroke(isSelected ? Color.primary : Color.black.opacity(0.15), lineWidth: isSelected ? 2 : 0.5)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(color(for: node).opacity(isSelected ? 0.28 : 0.18))
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(
+                    isSelected ? Theme.brand : Theme.tileBorder,
+                    lineWidth: isSelected ? 2 : 1
+                )
             if rect.width > 60 && rect.height > 30 {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(node.name).font(.caption.weight(.medium)).lineLimit(1)
-                    Text(Format.bytes(node.size)).font(.caption2)
+                    Text(node.name)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(Format.bytes(node.size))
+                        .font(.caption2)
+                        .foregroundStyle(Theme.inkSecondary)
                 }
-                .foregroundStyle(.white)
-                .padding(4)
+                .padding(6)
             }
         }
-        .frame(width: max(rect.width - 2, 0), height: max(rect.height - 2, 0))
-        .offset(x: rect.minX + 1, y: rect.minY + 1)
+        .frame(width: max(rect.width - gap, 0), height: max(rect.height - gap, 0))
+        .offset(x: rect.minX + gap / 2, y: rect.minY + gap / 2)
         .help("\(node.url.path)\n\(Format.bytes(node.size))")
         .onTapGesture(count: 2) { open(node) }
         .onTapGesture {
@@ -282,7 +290,7 @@ struct Treemap: View {
     }
 
     private func color(for node: DiskNode) -> Color {
-        if node.isDirectory { return Theme.brand }
+        if node.isDirectory { return Theme.Metric.disk.color }
         switch node.url.pathExtension.lowercased() {
         case "mov", "mp4", "mkv", "avi", "m4v": return Theme.Metric.memory.color
         case "jpg", "jpeg", "png", "heic", "raw", "psd": return Theme.Metric.temperature.color
