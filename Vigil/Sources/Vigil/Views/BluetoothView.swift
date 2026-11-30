@@ -12,7 +12,7 @@ struct BluetoothView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 PageHeader(title: L("Bluetooth"), subtitle: "Controller on \(Host.current().localizedName ?? "this Mac")") {
                     HStack(spacing: 8) {
                         Button("Bluetooth Settings…") {
@@ -37,17 +37,14 @@ struct BluetoothView: View {
         .onAppear { bt.refresh() }
         .aiContext(.bluetooth) { AISnapshot.bluetooth(bt) }
         .onDisappear { bt.stopScan() }
-        .alert("Forget \(confirmForget?.name ?? "")?", isPresented: Binding(
-            get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } })) {
-            Button("Forget", role: .destructive) { if let d = confirmForget { bt.forget(d) } }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            if let d = confirmForget, bt.isOnlyKeyboard(d) {
-                Text("This is your only keyboard. Without it you may not be able to type until you pair another one.")
-            } else {
-                Text("You'll need to pair it again to use it.")
-            }
-        }
+        .destructiveConfirm(
+            { "Forget \($0.name)?" },
+            item: $confirmForget,
+            confirmTitle: "Forget",
+            message: (confirmForget.map { bt.isOnlyKeyboard($0) } ?? false)
+                ? "This is your only keyboard. Without it you may not be able to type until you pair another one."
+                : "You'll need to pair it again to use it."
+        ) { d in bt.forget(d) }
         .alert("Rename device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") { if let d = renaming { bt.rename(d, to: newName) } }

@@ -22,33 +22,38 @@ struct CleanupView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Picker("", selection: $tab) { ForEach(Tab.allCases) { Text(L($0.rawValue)).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 480)
-                    .tint(Theme.brand)
-                Spacer()
-                if scanning {
-                    ProgressView().controlSize(.small)
-                    Text(scanStep).foregroundStyle(Theme.inkSecondary)
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            PageHeader(title: L("Cleanup"),
+                       subtitle: items.isEmpty
+                       ? "Scan for caches, leftovers and reclaimable space"
+                       : "\(items.count) items · \(Format.bytes(items.reduce(0) { $0 + $1.size }))") {
+                HStack(spacing: 8) {
+                    if scanning {
+                        ProgressView().controlSize(.small)
+                        Text(scanStep).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                    }
+                    Button(L("Scan"), action: scan).disabled(scanning)
+                        .tint(Theme.brand)
                 }
-                Button(L("Scan"), action: scan).disabled(scanning)
-                    .tint(Theme.brand)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Theme.tile)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.tileBorder).frame(height: 1)
             }
 
-            switch tab {
-            case .clean: itemList(reviewOnly: false)
-            case .review: itemList(reviewOnly: true)
-            case .optimize: optimize
-            case .keep: keepList
-            case .history: history
+            Picker("", selection: $tab) { ForEach(Tab.allCases) { Text(L($0.rawValue)).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
+                .tint(Theme.brand)
+
+            Group {
+                switch tab {
+                case .clean: itemList(reviewOnly: false)
+                case .review: itemList(reviewOnly: true)
+                case .optimize: optimize
+                case .keep: keepList
+                case .history: history
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .tileSurface()
         }
+        .padding(24)
         .onAppear { catalog.loadIfNeeded() }
         .aiContext(.cleanup) { AISnapshot.cleanup(items, selected: selected, scanned: !items.isEmpty || result != nil) }
         .alert("Clean \(selectedItems.count) items?", isPresented: $confirm) {

@@ -20,7 +20,7 @@ struct AppsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.gap) {
             PageHeader(title: L("Apps"), subtitle: subtitle)
             UnderlineTabs(items: Tab.allCases.map { ($0, L($0.rawValue)) }, selection: $tab)
             HStack(spacing: 10) {
@@ -38,15 +38,21 @@ struct AppsView: View {
             case .startup: StartupItemsList(search: search).tileSurface()
             }
         }
-        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
+        .padding(24)
         .onAppear { catalog.loadIfNeeded() }
         .aiContext(.apps) { AISnapshot.apps(catalog.apps, startup: catalog.startupItems, tab: tab.rawValue) }
-        .alert("Move \(confirmUninstall?.name ?? "") to the Trash?", isPresented: Binding(
-            get: { confirmUninstall != nil }, set: { if !$0 { confirmUninstall = nil } })) {
-            Button(L("Move to Trash"), role: .destructive) { uninstall() }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text("The app and its support files, caches, and preferences will be moved to the Trash.")
+        .destructiveConfirm(
+            { "Move \($0.name) to the Trash?" },
+            item: $confirmUninstall,
+            confirmTitle: L("Move to Trash"),
+            message: "The app and its support files, caches, and preferences will be moved to the Trash."
+        ) { app in
+            do {
+                try InstalledAppsScanner.uninstall(app)
+                catalog.removeApp(app)
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
         .alert("Couldn't uninstall", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") {}
@@ -103,15 +109,6 @@ struct AppsView: View {
         }
     }
 
-    private func uninstall() {
-        guard let app = confirmUninstall else { return }
-        do {
-            try InstalledAppsScanner.uninstall(app)
-            catalog.removeApp(app)
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
 }
 
 struct StartupItemsList: View {

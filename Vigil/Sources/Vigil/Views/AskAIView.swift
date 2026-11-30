@@ -14,12 +14,17 @@ struct SidebarAskAICard: View {
             Text("Get recommendations for \(page.title).")
                 .font(.caption2)
                 .foregroundStyle(Theme.inkMuted)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if prefs.aiEnabled {
                 Button("Ask AI…") { open = true }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.brand)
                     .controlSize(.small)
+                    .keyboardShortcut("j", modifiers: .command)
+                    .help("Ask \(prefs.aiAgentKind.title) for recommendations about this page (⌘J)")
                     .popover(isPresented: $open, arrowEdge: .trailing) {
                         AskAIPanel(page: page)
                     }
@@ -32,27 +37,7 @@ struct SidebarAskAICard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .tileSurface()
-    }
-}
-
-/// Toolbar button that opens Ask AI for the page on screen.
-struct AskAIButton: View {
-    let page: Page
-    @ObservedObject private var prefs = Preferences.shared
-    @State private var open = false
-
-    var body: some View {
-        if prefs.aiEnabled {
-            Button { open.toggle() } label: {
-                Label("Ask AI", systemImage: "sparkles")
-            }
-            .help("Ask \(prefs.aiAgentKind.title) for recommendations about this page (⌘J)")
-            .keyboardShortcut("j", modifiers: .command)
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                AskAIPanel(page: page)
-            }
-            .onAppear { DispatchQueue.global(qos: .utility).async { _ = AgentLocator.shellPath } }
-        }
+        .onAppear { DispatchQueue.global(qos: .utility).async { _ = AgentLocator.shellPath } }
     }
 }
 

@@ -19,47 +19,53 @@ struct DiskSpaceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(
-                title: L("Disk space"),
-                subtitle: root.map { "\(Format.bytes($0.size)) · \(scanner.filesScanned) files" }
-                    ?? "Scan a disk or folder to see what takes up space"
-            ) {
-                HStack(spacing: 8) {
-                    Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
-                        ForEach(monitor.volumes) { v in Button(v.name) { scanTarget = v.url } }
-                        Divider()
-                        Button("Home folder") { scanTarget = FileManager.default.homeDirectoryForCurrentUser }
-                        Button("Choose Folder…") {
-                            let p = NSOpenPanel()
-                            p.canChooseDirectories = true
-                            p.canChooseFiles = false
-                            if p.runModal() == .OK, let url = p.url { scanTarget = url }
+            VStack(alignment: .leading, spacing: 12) {
+                PageHeader(
+                    title: L("Disk space"),
+                    subtitle: root.map { "\(Format.bytes($0.size)) · \(scanner.filesScanned) files" }
+                        ?? "Scan a disk or folder to see what takes up space"
+                ) {
+                    HStack(spacing: 8) {
+                        Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
+                            ForEach(monitor.volumes) { v in Button(v.name) { scanTarget = v.url } }
+                            Divider()
+                            Button("Home folder") { scanTarget = FileManager.default.homeDirectoryForCurrentUser }
+                            Button("Choose Folder…") {
+                                let p = NSOpenPanel()
+                                p.canChooseDirectories = true
+                                p.canChooseFiles = false
+                                if p.runModal() == .OK, let url = p.url { scanTarget = url }
+                            }
+                        }
+                        .frame(minWidth: 100, idealWidth: 140, maxWidth: 180)
+
+                        if scanning {
+                            ProgressView().controlSize(.small)
+                            Button("Stop") { scanner.cancel() }
+                                .glassButtonStyle()
+                        } else {
+                            Button(L("Scan"), action: scan)
+                                .tint(Theme.brand)
                         }
                     }
-                    .frame(width: 160)
+                }
 
-                    if scanning {
-                        ProgressView().controlSize(.small)
-                        Button("Stop") { scanner.cancel() }
-                            .glassButtonStyle()
-                    } else {
-                        Button(L("Scan"), action: scan)
-                            .tint(Theme.brand)
-                    }
-
-                    if root != nil {
+                // Secondary actions only after a scan — keeps empty state clean and avoids
+                // clipping Trash/Export beside the title.
+                if root != nil {
+                    HStack(spacing: 10) {
                         TextField(L("Search"), text: $filter)
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 160)
+                            .frame(maxWidth: 240)
+                        Spacer(minLength: 0)
+                        Button(L("Export CSV")) { exportCSV() }
+                            .glassButtonStyle()
+                            .fixedSize()
+                        Button(L("Move to Trash") + "…") { confirmTrash = true }
+                            .tint(Theme.brand)
+                            .disabled(selected.isEmpty)
+                            .fixedSize()
                     }
-
-                    Button(L("Export CSV")) { exportCSV() }
-                        .glassButtonStyle()
-                        .disabled(root == nil)
-
-                    Button(L("Move to Trash") + "…") { confirmTrash = true }
-                        .tint(Theme.brand)
-                        .disabled(selected.isEmpty)
                 }
             }
             .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
@@ -77,7 +83,7 @@ struct DiskSpaceView: View {
                         }
                         .id(refreshToken)
                     }
-                    .frame(minWidth: 400)
+                    .frame(minWidth: 360)
                 }
             } else {
                 VStack(spacing: 12) {

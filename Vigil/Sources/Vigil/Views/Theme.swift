@@ -181,6 +181,12 @@ extension View {
         if #available(macOS 15.0, *) { self.toolbar(removing: .title) } else { self }
     }
 
+    /// Vigil keeps a fixed sidebar; hide the system collapse-toggle (14+).
+    @ViewBuilder
+    func hideSidebarToggle() -> some View {
+        if #available(macOS 14.0, *) { self.toolbar(removing: .sidebarToggle) } else { self }
+    }
+
     /// `selectionDisabled` exists from macOS 14; earlier the brand row is simply selectable-but-inert.
     @ViewBuilder
     func notSelectable() -> some View {

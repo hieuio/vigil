@@ -28,11 +28,11 @@ struct ProcessesView: View {
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 header
                 table
             }
-            .padding(.horizontal, 24).padding(.top, 20)
+            .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
             .frame(minWidth: 620)
 
             if let row = selectedRow {
@@ -47,15 +47,12 @@ struct ProcessesView: View {
         .aiContext(.processes) { AISnapshot.processes(monitor, selected: selection) }
         .onChange(of: monitor.processes.count) { _ in recordTrail() }
         .onReceive(monitor.objectWillChange) { _ in recordTrail() }
-        .alert("Force quit \(confirmForceQuit?.name ?? "")?", isPresented: Binding(
-            get: { confirmForceQuit != nil }, set: { if !$0 { confirmForceQuit = nil } })) {
-            Button(L("Force Quit"), role: .destructive) {
-                if let row = confirmForceQuit { ProcessActions.forceQuit(row.pid) }
-            }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text("Unsaved changes in this process will be lost.")
-        }
+        .destructiveConfirm(
+            { "Force quit \($0.name)?" },
+            item: $confirmForceQuit,
+            confirmTitle: L("Force Quit"),
+            message: "Unsaved changes in this process will be lost."
+        ) { row in ProcessActions.forceQuit(row.pid) }
     }
 
     // MARK: Header

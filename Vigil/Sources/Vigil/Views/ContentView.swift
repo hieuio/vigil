@@ -28,85 +28,32 @@ struct ContentView: View {
     @ObservedObject private var loc = Localizer.shared
     @ObservedObject private var license = LicenseManager.shared
 
+    /// Fixed sidebar width — NavigationSplitView's min column width is not
+    /// enforced on drag and collapsed to a badge-only strip in testing.
+    private static let sidebarWidth: CGFloat = 240
+
     var body: some View {
         VStack(spacing: 0) {
-            NavigationSplitView {
-                List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
-                    // Brand row, then pages in the user's order (Settings › Sidebar).
-                    HStack(spacing: 8) {
-                        Image(systemName: "gauge.with.dots.needle.67percent")
-                            .font(.title3).foregroundStyle(Theme.brand)
-                        Text("Vigil").font(.headline)
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: Self.sidebarWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Theme.tile)
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Theme.tileBorder).frame(width: 1)
                     }
-                    .padding(.vertical, 6)
-                    .notSelectable()
 
-                    ForEach(prefs.visiblePages) { p in
-                        HStack {
-                            Label {
-                                Text(p.title)
-                            } icon: {
-                                Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
-                            }
-                            Spacer()
-                            SidebarCountBadge(page: p)
+                NavigationStack {
+                    page(nav.page)
+                        .navigationTitle(nav.page.title)
+                        .hideToolbarTitle()   // the page draws its own large title
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) { QuickSearchField() }
                         }
-                        .listRowBackground(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(nav.page == p ? Theme.brand.opacity(0.14) : Color.clear)
-                                .padding(.horizontal, 6)
-                        )
-                        .tag(p)
-                    }
-                    .onMove { from, to in
-                        var visible = prefs.visiblePages
-                        visible.move(fromOffsets: from, toOffset: to)
-                        prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
-                    }
+                        .disabled(!license.isUnlocked && nav.page != .summary)
+                        .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
                 }
-                .listStyle(.sidebar)
-                .accentColor(Theme.brand)
-                .contextMenu(forSelectionType: Page.self) { pages in
-                    if let p = pages.first {
-                        Button("Move Up") { prefs.move(p, by: -1) }
-                        Button("Move Down") { prefs.move(p, by: 1) }
-                        Button("Hide from Sidebar") { prefs.setHidden(p, true) }
-                    }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        SidebarAskAICard(page: nav.page)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 8)
-                        SidebarTopConsumer()
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                        licenseBadge
-                        Button(action: openSettings) {
-                            Label(L("Settings"), systemImage: "gearshape")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.inkSecondary)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                    }
-                    .background(Theme.tile.opacity(0.98))
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(Theme.tileBorder).frame(height: 1)
-                    }
-                }
-                .navigationSplitViewColumnWidth(min: 190, ideal: 210)
-            } detail: {
-                page(nav.page)
-                    .navigationTitle(nav.page.title)
-                    .hideToolbarTitle()   // the page draws its own large title
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) { AskAIButton(page: nav.page) }
-                        ToolbarItem(placement: .primaryAction) { QuickSearchField() }
-                    }
-                    .disabled(!license.isUnlocked && nav.page != .summary)
-                    .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             WindowStatusBar()
@@ -124,6 +71,77 @@ struct ContentView: View {
 
     private func openSettings() {
         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    private var sidebar: some View {
+        List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
+            // Brand row, then pages in the user's order (Settings › Sidebar).
+            HStack(spacing: 8) {
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .font(.title3).foregroundStyle(Theme.brand)
+                Text("Vigil").font(.headline)
+            }
+            .padding(.vertical, 6)
+            .notSelectable()
+
+            ForEach(prefs.visiblePages) { p in
+                HStack(spacing: 8) {
+                    Label {
+                        Text(p.title)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    } icon: {
+                        Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
+                    }
+                    Spacer(minLength: 4)
+                    SidebarCountBadge(page: p)
+                }
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(nav.page == p ? Theme.brand.opacity(0.14) : Color.clear)
+                        .padding(.horizontal, 6)
+                )
+                .tag(p)
+            }
+            .onMove { from, to in
+                var visible = prefs.visiblePages
+                visible.move(fromOffsets: from, toOffset: to)
+                prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
+            }
+        }
+        .listStyle(.sidebar)
+        .accentColor(Theme.brand)
+        .scrollContentBackground(.hidden)
+        .contextMenu(forSelectionType: Page.self) { pages in
+            if let p = pages.first {
+                Button("Move Up") { prefs.move(p, by: -1) }
+                Button("Move Down") { prefs.move(p, by: 1) }
+                Button("Hide from Sidebar") { prefs.setHidden(p, true) }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                SidebarAskAICard(page: nav.page)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                SidebarTopConsumer()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                licenseBadge
+                Button(action: openSettings) {
+                    Label(L("Settings"), systemImage: "gearshape")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.inkSecondary)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+            }
+            .background(Theme.tile.opacity(0.98))
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.tileBorder).frame(height: 1)
+            }
+        }
     }
 
     @ViewBuilder private func page(_ p: Page) -> some View {

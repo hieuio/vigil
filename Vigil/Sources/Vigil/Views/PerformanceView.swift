@@ -20,14 +20,20 @@ struct PerformanceView: View {
     private let hw = HardwareInfo.current
 
     var body: some View {
-        HSplitView {
-            deviceList.frame(minWidth: 250, idealWidth: 280, maxWidth: 320)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.gap) { detail }
-                    .padding(Theme.gap)
-                    .frame(maxWidth: 1100, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(title: L("Performance"),
+                       subtitle: "\(hw.chip) · \(monitor.diskIO.count + monitor.gpus.count + monitor.interfaces.count + 4) devices")
+                .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
+
+            HSplitView {
+                deviceList.frame(minWidth: 250, idealWidth: 280, maxWidth: 320)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.gap) { detail }
+                        .padding(24)
+                        .frame(maxWidth: 1100, alignment: .leading)
+                }
+                .frame(minWidth: 520)
             }
-            .frame(minWidth: 520)
         }
         .toolbar {
             ToolbarItem(placement: .principal) {

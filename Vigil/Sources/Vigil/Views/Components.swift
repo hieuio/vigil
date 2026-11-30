@@ -552,3 +552,89 @@ struct FilterField: View {
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
     }
 }
+
+/// macOS 26 system `.alert` paints `role: .destructive` as red label on red fill.
+/// Use this confirm instead so the action stays readable (light label on critical tint).
+struct DestructiveConfirm: View {
+    let title: String
+    let message: String
+    var confirmTitle: String = "Move to Trash"
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onCancel)
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(spacing: 8) {
+                    Button(confirmTitle, action: onConfirm)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.Status.critical.color)
+                        .frame(maxWidth: .infinity)
+                    Button(L("Cancel"), action: onCancel)
+                        .keyboardShortcut(.cancelAction)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(20)
+            .frame(width: 340)
+            .tileSurface()
+            .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        }
+        // Escape cancels every alert (SPEC).
+        .onExitCommand(perform: onCancel)
+    }
+}
+
+extension View {
+    /// Bool-presented destructive confirm with readable contrast.
+    func destructiveConfirm(
+        _ title: String,
+        isPresented: Binding<Bool>,
+        confirmTitle: String = "Move to Trash",
+        message: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        overlay {
+            if isPresented.wrappedValue {
+                DestructiveConfirm(
+                    title: title,
+                    message: message,
+                    confirmTitle: confirmTitle,
+                    onConfirm: { action(); isPresented.wrappedValue = false },
+                    onCancel: { isPresented.wrappedValue = false }
+                )
+            }
+        }
+    }
+
+    /// Item-presented destructive confirm; action receives the item before dismiss.
+    func destructiveConfirm<Item>(
+        _ title: @escaping (Item) -> String,
+        item: Binding<Item?>,
+        confirmTitle: String = "Move to Trash",
+        message: String,
+        action: @escaping (Item) -> Void
+    ) -> some View {
+        overlay {
+            if let value = item.wrappedValue {
+                DestructiveConfirm(
+                    title: title(value),
+                    message: message,
+                    confirmTitle: confirmTitle,
+                    onConfirm: { action(value); item.wrappedValue = nil },
+                    onCancel: { item.wrappedValue = nil }
+                )
+            }
+        }
+    }
+}

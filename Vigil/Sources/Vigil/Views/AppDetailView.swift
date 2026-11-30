@@ -40,14 +40,14 @@ struct AppDetailView: View {
         .frame(width: 640, height: 520)
         .onAppear { monitor.wantsProcesses = true }
         // Sidebar top-consumer keeps processes live while the main window is open.
-        .alert("Move \(app.name) to the Trash?", isPresented: $confirmUninstall) {
-            Button(L("Move to Trash"), role: .destructive) {
-                do { try InstalledAppsScanner.uninstall(app); catalog.removeApp(app); dismiss() }
-                catch { self.error = error.localizedDescription }
-            }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text("The app and its support files, caches, and preferences will be moved to the Trash.")
+        .destructiveConfirm(
+            "Move \(app.name) to the Trash?",
+            isPresented: $confirmUninstall,
+            confirmTitle: L("Move to Trash"),
+            message: "The app and its support files, caches, and preferences will be moved to the Trash."
+        ) {
+            do { try InstalledAppsScanner.uninstall(app); catalog.removeApp(app); dismiss() }
+            catch { self.error = error.localizedDescription }
         }
         .alert("Couldn't uninstall", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") {}
@@ -205,12 +205,13 @@ struct AppStorageTab: View {
         .task {
             breakdown = await Task.detached(priority: .utility) { AppStorageBreakdown.compute(for: app) }.value
         }
-        .alert("Clear \(app.name)'s caches?", isPresented: $confirmClear) {
-            Button(L("Move to Trash"), role: .destructive, action: clear)
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text("Only cache folders move to the Trash. Sessions, cookies and settings stay. If \(app.name) is open, Vigil waits until you quit it.")
-        }
+        .destructiveConfirm(
+            "Clear \(app.name)'s caches?",
+            isPresented: $confirmClear,
+            confirmTitle: L("Move to Trash"),
+            message: "Only cache folders move to the Trash. Sessions, cookies and settings stay. If \(app.name) is open, Vigil waits until you quit it.",
+            action: clear
+        )
     }
 
     private func clear() {
