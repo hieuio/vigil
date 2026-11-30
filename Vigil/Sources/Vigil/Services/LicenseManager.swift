@@ -3,7 +3,11 @@ import Foundation
 import IOKit
 import Security
 
-/// Per-Mac seat licensing against your own license server.
+/// Per-Mac seat licensing against your own license server (commercial builds only).
+///
+/// Open-source builds leave `seatLicensingEnabled` false: every page is unlocked and
+/// activate/check/deactivate do not call the network. Compile with `-DVIGIL_COMMERCIAL`
+/// to enable seat licensing.
 ///
 /// Server contract (JSON over HTTPS), all POST to `LicenseManager.serverURL`:
 ///   /activate   {key, deviceID, deviceName} → {ok, seatsUsed, seatsTotal, token, error?}
@@ -14,6 +18,12 @@ import Security
 /// Re-activating the same deviceID must not consume another seat (server side).
 final class LicenseManager: ObservableObject {
     static let shared = LicenseManager()
+
+    #if VIGIL_COMMERCIAL
+    static let seatLicensingEnabled = true
+    #else
+    static let seatLicensingEnabled = false
+    #endif
 
     static let serverURL = URL(string: "https://license.example.com/v1")!
     /// Base64 Ed25519 public key that signs tokens. Replace with yours.
@@ -36,17 +46,23 @@ final class LicenseManager: ObservableObject {
     private let defaults = UserDefaults.standard
 
     init() {
+        if !Self.seatLicensingEnabled {
+            state = .licensed(key: "OPEN_SOURCE", lastCheck: Date())
+            return
+        }
         if defaults.object(forKey: "firstLaunch") == nil { defaults.set(Date(), forKey: "firstLaunch") }
         recompute()
     }
 
     var isUnlocked: Bool {
+        if !Self.seatLicensingEnabled { return true }
         switch state { case .expired: return false; default: return true }
     }
 
     // MARK: Actions
 
     func activate(key: String) {
+        guard Self.seatLicensingEnabled else { return }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         post("activate", ["key": trimmed, "deviceID": Self.deviceID, "deviceName": Host.current().localizedName ?? "Mac"]) { result in
             switch result {
@@ -63,6 +79,7 @@ final class LicenseManager: ObservableObject {
 
     /// Called at launch and then daily. Failure just keeps the grace clock running.
     func check() {
+        guard Self.seatLicensingEnabled else { return }
         guard let key = readKeychain("key") else { return recompute() }
         post("check", ["key": key, "deviceID": Self.deviceID]) { result in
             if case .success(let json) = result, json["ok"] as? Bool == true {
@@ -77,6 +94,7 @@ final class LicenseManager: ObservableObject {
 
     /// Frees this Mac's seat immediately.
     func deactivate() {
+        guard Self.seatLicensingEnabled else { return }
         guard let key = readKeychain("key") else { return }
         post("deactivate", ["key": key, "deviceID": Self.deviceID]) { _ in
             self.clear()
@@ -87,6 +105,10 @@ final class LicenseManager: ObservableObject {
     // MARK: State
 
     private func recompute() {
+        if !Self.seatLicensingEnabled {
+            state = .licensed(key: "OPEN_SOURCE", lastCheck: Date())
+            return
+        }
         if let key = readKeychain("key"), let token = readKeychain("token"), let issued = verify(token: token, key: key) {
             let age = Date().timeIntervalSince(issued)
             if age < 86_400 * 2 { state = .licensed(key: key, lastCheck: issued) }

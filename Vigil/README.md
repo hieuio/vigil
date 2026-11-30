@@ -2,6 +2,8 @@
 
 A native macOS system monitor built from `../SPEC.md`. Swift + SwiftUI, no third-party dependencies, macOS 13+, universal (Apple silicon + Intel).
 
+Licensed under [MIT](../LICENSE). Default builds from this repo are **open source**: all pages unlocked, no license server. For optional seat licensing, see [../README.md](../README.md) (`-DVIGIL_COMMERCIAL`).
+
 ## Run
 
 Quick try (no helper, no launch at login):

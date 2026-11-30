@@ -129,7 +129,9 @@ private struct PrivacySettings: View {
     var body: some View {
         Form {
             Section {
-                Text("Monitoring data never leaves your Mac. Vigil only connects to the internet to check your license and, at most once a day, for updates. Ask AI sends a page summary only when you ask, and only to the agent you choose in the AI tab.")
+                Text(LicenseManager.seatLicensingEnabled
+                     ? "Monitoring data never leaves your Mac. Vigil only connects to the internet to check your license and, at most once a day, for updates. Ask AI sends a page summary only when you ask, and only to the agent you choose in the AI tab."
+                     : "Monitoring data never leaves your Mac. This open-source build does not use a license server; Vigil may check for updates at most once a day. Ask AI sends a page summary only when you ask, and only to the agent you choose in the AI tab.")
                     .font(.caption)
             }
             Section(L("History")) {
@@ -157,10 +159,13 @@ private struct PrivacySettings: View {
         }
         .formStyle(.grouped)
         .onAppear { helper.refreshStatus() }
-        .alert("Delete all saved history?", isPresented: $confirmClear) {
-            Button("Delete", role: .destructive) { HistoryStore.shared.clearAll() }
-            Button(L("Cancel"), role: .cancel) {}
-        }
+        .destructiveConfirm(
+            "Delete all saved history?",
+            isPresented: $confirmClear,
+            confirmTitle: "Delete",
+            message: "Saved performance history on this Mac will be removed.",
+            action: { HistoryStore.shared.clearAll() }
+        )
     }
 }
 
@@ -276,6 +281,13 @@ private struct LicenseSettings: View {
 
     var body: some View {
         Form {
+            if !LicenseManager.seatLicensingEnabled {
+                Text("Open-source build (MIT). All pages are unlocked.")
+                    .foregroundStyle(.secondary)
+                Text("Seat licensing is disabled in this repository. To ship a commercial build, compile with `-DVIGIL_COMMERCIAL` and configure `LicenseManager`.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
             switch license.state {
             case .licensed(let k, let last):
                 LabeledContent("Key", value: String(k.prefix(5)) + "•••••" + String(k.suffix(4)))
@@ -294,12 +306,16 @@ private struct LicenseSettings: View {
             if let e = license.lastError { Text(e).foregroundStyle(.red).font(.caption) }
             Text("Each license covers a set number of Macs. Deactivating frees the seat right away so you can activate another Mac.")
                 .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .alert("Deactivate this Mac?", isPresented: $confirmDeactivate) {
-            Button("Deactivate", role: .destructive) { license.deactivate() }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: { Text("The seat is freed immediately. Vigil returns to the locked state on this Mac.") }
+        .destructiveConfirm(
+            "Deactivate this Mac?",
+            isPresented: $confirmDeactivate,
+            confirmTitle: "Deactivate",
+            message: "The seat is freed immediately. Vigil returns to the locked state on this Mac.",
+            action: { license.deactivate() }
+        )
     }
 
     private var activateRow: some View {

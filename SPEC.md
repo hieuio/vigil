@@ -11,8 +11,8 @@ Reference product: Tidix (tidix.app), v1.5.0 (Nov 7, 2026). This spec describes 
 | Stack | Swift, native (AppKit/SwiftUI). No Electron, no third-party dependencies |
 | Footprint | A fraction of one CPU core. Sampling runs in the background; pages redraw only while visible |
 | Privacy | No telemetry. Monitoring data never leaves the Mac |
-| Network use | License service only (activate / check / deactivate), plus at most one update check per day |
-| Offline | Keeps working up to 30 days after the last successful license check |
+| Network use | Open-source builds: update check only (at most once per day). Commercial builds (`VIGIL_COMMERCIAL`): license service (activate / check / deactivate) plus updates |
+| Offline | Commercial builds keep working up to 30 days after the last successful license check; open-source builds do not use seat licensing |
 | Privileged helper | Optional, enabled in Settings. Needed for other users' processes, energy counters, signalling/renicing processes |
 
 ## 2. Navigation
