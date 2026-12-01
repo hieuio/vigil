@@ -84,7 +84,7 @@ final class Navigator: ObservableObject {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case summary, performance, processes, apps, bluetooth, cleanup, diskSpace
+    case summary, performance, processes, apps, bluetooth, cleanup, agents, diskSpace
     var id: String { rawValue }
 
     var title: String {
@@ -95,6 +95,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: return L("Apps")
         case .bluetooth: return L("Bluetooth")
         case .cleanup: return L("Cleanup")
+        case .agents: return L("Agents")
         case .diskSpace: return L("Disk space")
         }
     }
@@ -107,6 +108,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: return "app.badge"
         case .bluetooth: return "dot.radiowaves.left.and.right"
         case .cleanup: return "sparkles"
+        case .agents: return "terminal"
         case .diskSpace: return "square.grid.3x3.square"
         }
     }

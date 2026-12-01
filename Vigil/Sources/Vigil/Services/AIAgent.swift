@@ -56,7 +56,9 @@ enum AIAgentKind: String, CaseIterable, Identifiable {
         case .claude:
             // Print + plan mode; deny tools that change files, run commands or browse.
             // (MultiEdit is gone from current Claude Code — listing it only warns.)
-            return (["-p", "--output-format", "text", "--permission-mode", "plan",
+            // --no-session-persistence: don't leave a transcript in ~/.claude/projects for
+            // every Ask AI run (same intent as Codex --ephemeral and Pi --no-session).
+            return (["-p", "--no-session-persistence", "--output-format", "text", "--permission-mode", "plan",
                      "--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task"], true)
         case .codex:
             // `exec` is non-interactive and prints only the final message on stdout.

@@ -113,6 +113,7 @@ enum Theme {
         case .apps: return .purple
         case .bluetooth: return .blue
         case .cleanup: return .pink
+        case .agents: return .indigo
         case .diskSpace: return .teal
         }
     }

@@ -152,6 +152,7 @@ struct ContentView: View {
         case .apps: AppsView()
         case .bluetooth: BluetoothView()
         case .cleanup: CleanupView()
+        case .agents: AgentsView()
         case .diskSpace: DiskSpaceView()
         }
     }
@@ -288,6 +289,7 @@ struct SidebarCountBadge: View {
     @ObservedObject private var catalog = AppCatalog.shared
     @ObservedObject private var bt = BluetoothManager.shared
     @ObservedObject private var cleanup = CleanupBoard.shared
+    @ObservedObject private var agents = AgentStore.shared
 
     var body: some View {
         if let n = count {
@@ -305,6 +307,7 @@ struct SidebarCountBadge: View {
         case .apps: return catalog.apps.isEmpty ? nil : catalog.apps.count
         case .bluetooth: return bt.paired.count
         case .cleanup: return cleanup.itemCount > 0 ? cleanup.itemCount : nil
+        case .agents: return agents.items.isEmpty ? nil : agents.items.count
         case .diskSpace: return monitor.volumes.isEmpty ? nil : monitor.volumes.count
         }
     }

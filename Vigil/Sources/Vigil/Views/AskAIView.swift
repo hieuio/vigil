@@ -182,6 +182,7 @@ struct AskAIPanel: View {
         case .apps: return ["Which apps can I uninstall?", "Which startup items should I turn off?", "What's taking the most space?"]
         case .bluetooth: return ["Why is my connection weak?", "Which batteries need charging?", "Fix audio dropouts"]
         case .cleanup: return ["What's safe to clean?", "What should I review by hand?", "How much can I free?"]
+        case .agents: return ["Which agent chats can I delete?", "Why is this chat log so big?", "Which worktrees are finished?"]
         case .diskSpace: return ["What's filling my disk?", "What can I move or delete?", "Is anything unusually large?"]
         }
     }
