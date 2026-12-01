@@ -186,6 +186,7 @@ struct ContentView: View {
                     } header: {
                         Text(section.title)
                             .font(.caption.weight(.semibold))
+                            .lineLimit(1).fixedSize()
                             .foregroundStyle(Theme.inkMuted)
                     }
                 }

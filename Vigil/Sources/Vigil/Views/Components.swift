@@ -260,15 +260,35 @@ struct PageHeader<Trailing: View>: View {
 
     @AppStorage("hiddenPageGuides") private var hiddenGuides = ""
 
+    /// Tips show on a page's first three visits, then step aside (ⓘ brings them back).
+    @AppStorage("pageGuideViews") private var guideViews = ""
+    @State private var visitsAtOpen: Int?
+
+    private func views(of page: Page) -> Int {
+        guideViews.split(separator: ",").first { $0.hasPrefix(page.rawValue + ":") }
+            .flatMap { Int($0.split(separator: ":").last ?? "") } ?? 0
+    }
+
+    private func countView() {
+        guard let page else { return }
+        var parts = guideViews.split(separator: ",").map(String.init).filter { !$0.hasPrefix(page.rawValue + ":") }
+        parts.append("\(page.rawValue):\(views(of: page) + 1)")
+        guideViews = parts.joined(separator: ",")
+    }
+
     private var guideHidden: Bool {
         guard let page else { return true }
-        return hiddenGuides.split(separator: ",").contains(Substring(page.rawValue))
+        if hiddenGuides.split(separator: ",").contains(Substring(page.rawValue + "+")) { return false }   // reopened with ⓘ
+        if hiddenGuides.split(separator: ",").contains(Substring(page.rawValue)) { return true }
+        return (visitsAtOpen ?? views(of: page) + 1) > 3
     }
 
     private func setGuide(hidden: Bool) {
         guard let page else { return }
         var set = Set(hiddenGuides.split(separator: ",").map(String.init))
-        if hidden { set.insert(page.rawValue) } else { set.remove(page.rawValue) }
+        // "page" = hidden by the person; "page+" = shown again with ⓘ (beats auto-hide).
+        set.remove(page.rawValue); set.remove(page.rawValue + "+")
+        set.insert(hidden ? page.rawValue : page.rawValue + "+")
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
             hiddenGuides = set.sorted().joined(separator: ",")
         }
@@ -301,6 +321,12 @@ struct PageHeader<Trailing: View>: View {
                                             removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
                     .glassAppear(1)
             }
+        }
+        // Counted once per visit; the strip stays for the whole visit it was shown on.
+        .onAppear {
+            guard let page else { return }
+            visitsAtOpen = views(of: page) + 1   // decided once, so the strip never vanishes mid-visit
+            if (visitsAtOpen ?? 0) <= 4 { countView() }
         }
     }
 }
@@ -471,7 +497,7 @@ struct ChipPicker<T: Hashable>: View {
                         if let dot = dots[item] {
                             Circle().fill(dot).frame(width: 7, height: 7)
                         }
-                        Text(title).font(.callout.weight(on ? .semibold : .regular))
+                        Text(title).font(.callout.weight(on ? .semibold : .regular)).lineLimit(1).fixedSize()
                         if let n = counts[item] {
                             Text("\(n)").font(.caption.monospacedDigit())
                                 .foregroundStyle(on ? Color.black.opacity(0.55) : Theme.inkMuted)
@@ -487,6 +513,8 @@ struct ChipPicker<T: Hashable>: View {
         }
         .padding(2)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
+        // Never let a parent squeeze the labels away (it used to leave only the dots).
+        .fixedSize()
     }
 }
 

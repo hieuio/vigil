@@ -2,104 +2,154 @@ import SwiftUI
 import VigilShared
 
 /// Processes as bubbles: size is CPU or memory, solid for apps you opened, faded for
-/// background tasks. Shows the busiest `limit` processes; the table has the rest.
+/// background tasks, each with its real icon. Shows the busiest `limit` processes;
+/// the table has the rest.
 ///
-/// Positions are packed once per set of processes (and per metric or size change), so
-/// bubbles stay put while live readings change their size.
+/// Layout: radii are scaled so all bubbles together cover at most ~48% of the area
+/// (so they always fit), then a few rounds of collision relaxation push overlapping
+/// bubbles apart and keep them inside the box. Existing bubbles keep their place
+/// between updates and only drift as their size changes; new ones start near the centre.
 struct ProcessBubbles: View {
     enum Metric: String, CaseIterable { case cpu = "CPU", memory = "Memory" }
 
     let rows: [ProcessRow]
+    /// Every process by PID, so helpers can borrow their parent app's icon.
+    let all: [pid_t: ProcessRow]
     let metric: Metric
     @Binding var selection: pid_t?
-    var limit = 28
+    var limit = 24
 
-    @State private var layout: [pid_t: CGPoint] = [:]
-    @State private var layoutKey = ""
+    @State private var positions: [pid_t: CGPoint] = [:]
+    @State private var lastSize: CGSize = .zero
 
-    private func value(_ r: ProcessRow) -> Double { metric == .cpu ? max(r.cpu, 0.1) : Double(r.memory) }
+    private func value(_ r: ProcessRow) -> Double {
+        metric == .cpu ? max(r.cpu, 0.5) : Double(max(r.memory, 1_000_000))
+    }
 
     private var shown: [ProcessRow] {
         Array(rows.filter { !$0.noAccess }.sorted { value($0) > value($1) }.prefix(limit))
     }
 
+    /// Radius per PID, scaled to fit `size`.
+    private func radii(_ list: [ProcessRow], in size: CGSize) -> [pid_t: CGFloat] {
+        guard !list.isEmpty, size.width > 0, size.height > 0 else { return [:] }
+        let raw = list.map { CGFloat(sqrt(value($0))) }
+        let sumSq = raw.reduce(0) { $0 + $1 * $1 }
+        let budget = size.width * size.height * 0.48 / .pi
+        let k = sqrt(budget / max(sumSq, 0.0001))
+        let maxR = min(size.width, size.height) * 0.24
+        var out: [pid_t: CGFloat] = [:]
+        for (r, v) in zip(list, raw) { out[r.pid] = min(maxR, max(15, v * k)) }
+        return out
+    }
+
     var body: some View {
         GeometryReader { geo in
             let list = shown
-            let top = list.first.map(value) ?? 1
-            let maxR = min(geo.size.width, geo.size.height) * 0.17
-            let key = "\(metric.rawValue)|\(Int(geo.size.width))x\(Int(geo.size.height))|\(list.map(\.pid).sorted())"
+            let rad = radii(list, in: geo.size)
+            let sig = list.map { "\($0.pid):\(Int(rad[$0.pid] ?? 0))" }.joined(separator: ",") + "|\(Int(geo.size.width))x\(Int(geo.size.height))|\(metric.rawValue)"
             ZStack {
                 ForEach(list) { r in
-                    let radius = max(14, maxR * CGFloat(sqrt(value(r) / top)))
-                    bubble(r, radius: radius)
-                        .position(layout[r.pid] ?? CGPoint(x: geo.size.width / 2, y: geo.size.height / 2))
+                    bubble(r, radius: rad[r.pid] ?? 15)
+                        .position(positions[r.pid] ?? CGPoint(x: geo.size.width / 2, y: geo.size.height / 2))
                 }
             }
-            .animation(.spring(response: 0.6, dampingFraction: 0.75), value: layoutKey)
-            .onAppear { relayout(list, top: top, maxR: maxR, size: geo.size, key: key) }
-            .onChange(of: key) { relayout(list, top: top, maxR: maxR, size: geo.size, key: $0) }
+            .animation(.spring(response: 0.7, dampingFraction: 0.8), value: positions)
+            .onAppear { relax(list, rad, in: geo.size) }
+            .onChange(of: sig) { _ in relax(list, rad, in: geo.size) }
         }
+        .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Busiest processes by \(metric.rawValue.lowercased())")
     }
 
-    /// Greedy spiral packing, biggest first, from the centre outward.
-    private func relayout(_ list: [ProcessRow], top: Double, maxR: CGFloat, size: CGSize, key: String) {
-        guard size.width > 0, size.height > 0 else { return }
-        var placed: [(CGPoint, CGFloat)] = []
-        var out: [pid_t: CGPoint] = [:]
+    private func relax(_ list: [ProcessRow], _ rad: [pid_t: CGFloat], in size: CGSize) {
+        guard size.width > 40, size.height > 40, !list.isEmpty else { return }
         let c = CGPoint(x: size.width / 2, y: size.height / 2)
-        let aspect = size.width / max(size.height, 1)
-        for r in list {
-            let radius = max(14, maxR * CGFloat(sqrt(value(r) / top)))
-            var a: CGFloat = 0, d: CGFloat = 0, p = c
-            while d < max(size.width, size.height) {
-                p = CGPoint(x: c.x + cos(a) * d * aspect, y: c.y + sin(a) * d)
-                let inside = p.x - radius > 2 && p.x + radius < size.width - 2 && p.y - radius > 2 && p.y + radius < size.height - 2
-                if inside && placed.allSatisfy({ hypot($0.0.x - p.x, $0.0.y - p.y) > $0.1 + radius + 4 }) { break }
-                a += 0.35; d += 0.8
+        let resized = size != lastSize
+        var p: [CGPoint] = []
+        let r = list.map { rad[$0.pid] ?? 15 }
+        // Seed: keep old spots (rescaled if the view changed size); newcomers on a small spiral.
+        for (i, row) in list.enumerated() {
+            if let old = positions[row.pid], !resized || lastSize.width == 0 {
+                p.append(old)
+            } else if let old = positions[row.pid], lastSize.width > 0 {
+                p.append(CGPoint(x: old.x * size.width / lastSize.width, y: old.y * size.height / lastSize.height))
+            } else {
+                let a = Double(i) * 2.399963   // golden angle
+                let d = 8 * sqrt(Double(i))
+                p.append(CGPoint(x: c.x + CGFloat(cos(a) * d) * (size.width / size.height), y: c.y + CGFloat(sin(a) * d)))
             }
-            placed.append((p, radius)); out[r.pid] = p
         }
-        layout = out
-        layoutKey = key
+        let gap: CGFloat = 4
+        for _ in 0..<80 {
+            var moved = false
+            for i in 0..<p.count {
+                // Gentle pull to the centre keeps the cluster compact.
+                p[i].x += (c.x - p[i].x) * 0.012
+                p[i].y += (c.y - p[i].y) * 0.012
+                for j in (i + 1)..<p.count {
+                    let dx = p[j].x - p[i].x, dy = p[j].y - p[i].y
+                    var d = sqrt(dx * dx + dy * dy)
+                    let need = r[i] + r[j] + gap
+                    if d < need {
+                        if d < 0.01 { d = 0.01 }
+                        let push = (need - d) / 2
+                        let ux = d > 0.01 ? dx / d : 1, uy = d > 0.01 ? dy / d : 0
+                        // Bigger bubbles move less.
+                        let wi = r[j] / (r[i] + r[j]), wj = r[i] / (r[i] + r[j])
+                        p[i].x -= ux * push * 2 * wi; p[i].y -= uy * push * 2 * wi
+                        p[j].x += ux * push * 2 * wj; p[j].y += uy * push * 2 * wj
+                        moved = true
+                    }
+                }
+                p[i].x = min(max(p[i].x, r[i] + 2), size.width - r[i] - 2)
+                p[i].y = min(max(p[i].y, r[i] + 2), size.height - r[i] - 2)
+            }
+            if !moved { break }
+        }
+        lastSize = size
+        positions = Dictionary(uniqueKeysWithValues: zip(list.map(\.pid), p))
     }
 
     private func bubble(_ r: ProcessRow, radius: CGFloat) -> some View {
-        let tint = r.isApp ? Theme.Metric.cpu.color : Theme.inkMuted
-        let color = metric == .memory ? (r.isApp ? Theme.Metric.memory.color : Theme.inkMuted) : tint
+        let icon = ProcessIcons.resolve(r, in: all)
+        let base: Color = metric == .memory ? Theme.Metric.memory.color : Theme.Metric.cpu.color
+        let color = r.isApp ? base : Theme.inkMuted
         let on = selection == r.pid
         let label = metric == .cpu ? String(format: "%.0f%%", r.cpu) : Format.bytes(r.memory)
+        let iconSize = min(radius * (radius > 34 ? 0.72 : 1.05), 44)
         return Button { selection = r.pid } label: {
             ZStack {
                 Circle()
-                    .fill(LinearGradient(colors: [color.opacity(r.isApp ? 0.95 : 0.5), color.opacity(r.isApp ? 0.75 : 0.35)],
+                    .fill(LinearGradient(colors: [color.opacity(r.isApp ? 0.32 : 0.16), color.opacity(r.isApp ? 0.18 : 0.08)],
                                          startPoint: .top, endPoint: .bottom))
-                    .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .topLeading, endPoint: .center)))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().strokeBorder(color.opacity(r.isApp ? 0.65 : 0.3), lineWidth: r.isApp ? 1.5 : 1))
+                    .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .topLeading, endPoint: .center)))
                 if on {
-                    Circle().strokeBorder(color, style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                        .padding(-6)
+                    Circle().strokeBorder(Theme.brand, style: StrokeStyle(lineWidth: 2, dash: [4, 4])).padding(-5)
                 }
-                if radius > 26 {
-                    VStack(spacing: 1) {
-                        Text(r.name).font(.system(size: min(13, radius / 3.4), weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        Text(label).font(.system(size: 10.5, weight: .medium).monospacedDigit()).opacity(0.9)
+                VStack(spacing: 2) {
+                    ProcessIconView(icon: icon, size: iconSize)
+                        .opacity(r.isApp ? 1 : 0.85)
+                    if radius > 34 {
+                        Text(r.name)
+                            .font(.system(size: min(12, radius / 4), weight: .semibold))
+                            .lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: radius * 1.6)
+                        Text(label)
+                            .font(.system(size: min(11, radius / 4.4), weight: .bold).monospacedDigit())
+                            .foregroundStyle(color == Theme.inkMuted ? Theme.inkSecondary : base)
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
-                } else {
-                    Text(String(r.name.prefix(1)).uppercased()).font(.system(size: 11, weight: .heavy)).foregroundStyle(.white)
                 }
             }
             .frame(width: radius * 2, height: radius * 2)
-            .shadow(color: color.opacity(0.3), radius: on ? 10 : 4, y: 3)
+            .shadow(color: color.opacity(on ? 0.35 : 0.15), radius: on ? 10 : 4, y: 2)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.6, dampingFraction: 0.75), value: radius)
+        .animation(.spring(response: 0.6, dampingFraction: 0.8), value: radius)
         .help("\(r.name) · \(String(format: "%.1f%%", r.cpu)) CPU · \(Format.bytes(r.memory))")
         .accessibilityLabel(r.name)
         .accessibilityValue("\(String(format: "%.0f percent", r.cpu)) CPU, \(Format.bytes(r.memory)) memory")

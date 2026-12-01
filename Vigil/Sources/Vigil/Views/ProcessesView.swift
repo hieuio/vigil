@@ -40,12 +40,13 @@ struct ProcessesView: View {
                             Text("Bubble size").font(.caption).foregroundStyle(Theme.inkMuted)
                             ChipPicker(items: ProcessBubbles.Metric.allCases.map { ($0, $0.rawValue) }, selection: $bubbleMetric).fixedSize()
                             Spacer()
-                            Text("Solid: apps you opened · Faded: background tasks").font(.caption).foregroundStyle(Theme.inkMuted)
+                            Text("Coloured: apps you opened · Grey: background tasks · ↳ started by an app")
+                                .font(.caption).foregroundStyle(Theme.inkMuted).lineLimit(1).truncationMode(.tail)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        ProcessBubbles(rows: sections.flatMap { $0.1.map(\.0) }, metric: bubbleMetric, selection: $selection)
+                        ProcessBubbles(rows: sections.flatMap { $0.1.map(\.0) }, all: ProcessIcons.index, metric: bubbleMetric, selection: $selection)
                             .padding(10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 240, maxHeight: .infinity)
                     }
                     .tileSurface()
                     .glassAppear(2)
@@ -83,42 +84,66 @@ struct ProcessesView: View {
             PageHeader(title: L("Processes"),
                        subtitle: "\(monitor.processes.count.formatted()) processes · \(monitor.threadCount.formatted()) threads",
                        page: .processes)
-            HStack(spacing: 10) {
-                ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) },
-                           counts: [
-                               .all: monitor.processes.count,
-                               .apps: monitor.processes.filter(\.isApp).count,
-                               .background: monitor.processes.filter { !$0.isApp }.count
-                           ],
-                           dots: [
-                               .apps: Theme.Status.good.color,
-                               .background: Theme.inkMuted
-                           ],
-                           selection: $filter)
-                Button { tree.toggle() } label: {
-                    Label("Process tree", systemImage: "list.bullet.indent")
-                        .font(.callout.weight(tree ? .semibold : .regular))
-                        .foregroundStyle(tree ? Color.black : Theme.inkSecondary)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Capsule().fill(tree ? Color.white : Color.primary.opacity(0.07)))
-                        .contentShape(Capsule())
+            // One row when there is room; otherwise view switches on top, filters below.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { viewControls; filterControls }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) { viewControls; Spacer(minLength: 0) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 10) { filterControls }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .help(tree ? "Show a flat list" : "Show each process under the one that started it")
-                ChipPicker(items: [(Layout.bubbles, "Bubbles"), (Layout.table, "Table")], selection: $layout).fixedSize()
-                    .help("Bubbles show the busiest processes at a glance; the table lists every one")
-                Menu(owner) {
-                    ForEach(owners, id: \.self) { o in Button(o) { owner = o } }
+                // Very narrow: one control per line, so nothing is ever cut off.
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) { viewControls }
+                    HStack(spacing: 10) { filterControls }
                 }
-                .menuStyle(.borderlessButton).fixedSize()
-                Spacer()
-                if !helper.isEnabled {
-                    Image(systemName: Icon.locked).foregroundStyle(Theme.inkMuted)
-                        .help("Other users' processes show partial data. Turn on the helper in Settings › Privacy.")
-                }
-                FilterField(prompt: "Filter by name, user or PID", text: $text)
             }
         }
+    }
+
+    /// What you see: Apps / Background, Bubbles or Table, and the tree (table only).
+    @ViewBuilder private var viewControls: some View {
+        ChipPicker(items: [(Layout.bubbles, "Bubbles"), (Layout.table, "Table")], selection: $layout).fixedSize()
+            .help("Bubbles show the busiest processes at a glance; the table lists every one")
+        ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) },
+                   counts: [
+                       .all: monitor.processes.count,
+                       .apps: monitor.processes.filter(\.isApp).count,
+                       .background: monitor.processes.filter { !$0.isApp }.count
+                   ],
+                   dots: [.apps: Theme.Status.good.color, .background: Theme.inkMuted],
+                   selection: $filter)
+            .fixedSize()
+        if layout == .table {
+            Button { tree.toggle() } label: {
+                Label("Tree", systemImage: "list.bullet.indent")
+                    .font(.callout.weight(tree ? .semibold : .regular))
+                    .foregroundStyle(tree ? Color.black : Theme.inkSecondary)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Capsule().fill(tree ? Color.white : Color.primary.opacity(0.07)))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(tree ? "Show a flat list" : "Show each process under the one that started it")
+            .transition(.opacity)
+        }
+    }
+
+    /// Narrowing down: owner, filter text, and the helper hint.
+    @ViewBuilder private var filterControls: some View {
+        Spacer(minLength: 0)
+        Menu(owner) {
+            ForEach(owners, id: \.self) { o in Button(o) { owner = o } }
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        if !helper.isEnabled {
+            Image(systemName: Icon.locked).foregroundStyle(Theme.inkMuted)
+                .help("Other users' processes show partial data. Turn on the helper in Settings › Privacy.")
+        }
+        FilterField(prompt: "Filter by name, user or PID", text: $text)
+            .frame(minWidth: 130, idealWidth: 240, maxWidth: 280)
     }
 
     private var owners: [String] { ["All users"] + Array(Set(monitor.processes.map(\.user))).sorted() }
@@ -173,6 +198,7 @@ struct ProcessesView: View {
     private var selectedRow: ProcessRow? { selection.flatMap { id in monitor.processes.first { $0.pid == id } } }
 
     private func recordTrail() {
+        ProcessIcons.index = Dictionary(monitor.processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
         // Short CPU history per process for the inspector's sparkline.
         var next: [pid_t: [Double]] = [:]
         for r in monitor.processes {
@@ -306,13 +332,13 @@ struct ProcessTableRow<More: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(nsImage: processIcon(row)).resizable().frame(width: 18, height: 18)
+                ProcessIconView(icon: ProcessIcons.resolve(row), size: 18)
                 Text(row.name).lineLimit(1)
                 if row.isStopped { Image(systemName: "pause.circle.fill").foregroundStyle(Theme.Status.warning.color).help("Paused") }
             }
             .padding(.leading, CGFloat(depth) * 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(row.pid)").foregroundStyle(Theme.inkSecondary).frame(width: 64, alignment: .trailing)
+            Text(verbatim: String(row.pid)).foregroundStyle(Theme.inkSecondary).frame(width: 64, alignment: .trailing)
             Text(row.user).foregroundStyle(Theme.inkSecondary).lineLimit(1).frame(width: 90, alignment: .leading).padding(.leading, 14)
             HStack(spacing: 6) {
                 if row.noAccess {
@@ -354,8 +380,8 @@ struct ProcessTableRow<More: View>: View {
 }
 
 func processIcon(_ row: ProcessRow) -> NSImage {
-    if let app = NSRunningApplication(processIdentifier: row.pid), let icon = app.icon { return icon }
-    if let bundle = row.appBundlePath { return NSWorkspace.shared.icon(forFile: bundle) }
+    let r = ProcessIcons.resolve(row)
+    if let img = r.image { return img }
     return NSWorkspace.shared.icon(for: .unixExecutable)
 }
 
@@ -382,19 +408,31 @@ struct ProcessInspector: View {
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Image(nsImage: processIcon(row)).resizable().frame(width: 44, height: 44)
+                    ProcessIconView(icon: ProcessIcons.resolve(row), size: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.name).font(.title3.weight(.semibold)).lineLimit(1)
-                        Text("PID \(row.pid) · \(row.user)").font(.caption).foregroundStyle(Theme.inkMuted)
+                        Text(row.name).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle).help(row.name)
+                        Text(verbatim: "PID \(row.pid) · \(row.user)").font(.caption).foregroundStyle(Theme.inkMuted)
                     }
                 }
-                HStack(spacing: 8) {
-                    Button { ProcessActions.sample(row.pid) } label: { Label("Sample", systemImage: Icon.sample) }
-                        .actionStyle(.secondary)
-                    Button { ProcessActions.quit(row.pid) } label: { Label(L("Quit"), systemImage: Icon.quit) }
-                        .actionStyle(.secondary)
-                    Button(role: .destructive, action: onForceQuit) { Label(L("Force Quit"), systemImage: Icon.forceQuit) }
+                // Full labels when they fit; otherwise Sample and Quit shrink to icons
+                // so Force Quit is never cut off.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Button { ProcessActions.sample(row.pid) } label: { Label("Sample", systemImage: Icon.sample) }
+                            .actionStyle(.secondary).fixedSize()
+                        Button { ProcessActions.quit(row.pid) } label: { Label(L("Quit"), systemImage: Icon.quit) }
+                            .actionStyle(.secondary).fixedSize()
+                        Button(role: .destructive, action: onForceQuit) { Label(L("Force Quit"), systemImage: Icon.forceQuit) }
+                            .actionStyle(.destructive).fixedSize()
+                    }
+                    HStack(spacing: 6) {
+                        IconButton(Icon.sample, help: "Sample") { ProcessActions.sample(row.pid) }
+                        IconButton(Icon.quit, help: L("Quit")) { ProcessActions.quit(row.pid) }
+                        Button(role: .destructive, action: onForceQuit) {
+                            Label(L("Force Quit"), systemImage: Icon.forceQuit).frame(maxWidth: .infinity)
+                        }
                         .actionStyle(.destructive)
+                    }
                 }
                 .controlSize(.small)
 

@@ -93,7 +93,7 @@ struct AppDetailView: View {
             List(processes) { p in
                 HStack {
                     Text(p.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(p.pid)").foregroundStyle(Theme.inkSecondary).monospacedDigit().frame(width: 60, alignment: .trailing)
+                    Text(verbatim: String(p.pid)).foregroundStyle(Theme.inkSecondary).monospacedDigit().frame(width: 60, alignment: .trailing)
                     Text(String(format: "%.1f%%", p.cpu)).monospacedDigit().frame(width: 60, alignment: .trailing)
                     Text(Format.bytes(p.memory)).monospacedDigit().frame(width: 80, alignment: .trailing)
                     Text(Format.watts(p.watts)).monospacedDigit().frame(width: 70, alignment: .trailing)
