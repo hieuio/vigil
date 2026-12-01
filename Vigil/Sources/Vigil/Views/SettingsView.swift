@@ -7,16 +7,19 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            GeneralSettings().tabItem { Label(L("General"), systemImage: "gearshape") }
+            GeneralSettings().tabItem { Label(L("General"), systemImage: Icon.settings) }
             AppearanceSettings().tabItem { Label(L("Appearance"), systemImage: "paintpalette") }
             SidebarSettings().tabItem { Label(L("Sidebar"), systemImage: "sidebar.left") }
             PrivacySettings().tabItem { Label(L("Privacy"), systemImage: "hand.raised") }
-            AISettings().tabItem { Label("AI", systemImage: "sparkles") }
+            AISettings().tabItem { Label("AI", systemImage: Icon.ai) }
             PermissionsSettings().tabItem { Label(L("Permissions"), systemImage: "lock.shield") }
             LicenseSettings().tabItem { Label(L("License"), systemImage: "key") }
             UpdateSettings().tabItem { Label(L("Updates"), systemImage: "arrow.down.circle") }
         }
         .frame(width: 560, height: 420)
+        // Grouped forms float on the same living glass as the main window.
+        .scrollContentBackground(.hidden)
+        .background(AmbientBackdrop(intensity: .subtle))
     }
 }
 

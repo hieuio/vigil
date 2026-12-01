@@ -8,7 +8,7 @@ struct SidebarAskAICard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Vigil AI", systemImage: "sparkles")
+            Label("Vigil AI", systemImage: Icon.ai)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.inkSecondary)
             Text("Get recommendations for \(page.title).")
@@ -19,9 +19,8 @@ struct SidebarAskAICard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if prefs.aiEnabled {
-                Button("Ask AI…") { open = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.brand)
+                Button { open = true } label: { Label("Ask AI…", systemImage: Icon.ai) }
+                    .actionStyle(.primary)
                     .controlSize(.small)
                     .keyboardShortcut("j", modifiers: .command)
                     .help("Ask \(prefs.aiAgentKind.title) for recommendations about this page (⌘J)")
@@ -53,7 +52,7 @@ struct FloatingAskAIButton: View {
         // Cleanup and Agents keep their Clean button in that corner.
         if prefs.aiEnabled, page != .cleanup, page != .agents {
             Button { open = true } label: {
-                Image(systemName: "sparkles")
+                Image(systemName: Icon.ai)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.brand)
                     .frame(width: 44, height: 44)
@@ -90,13 +89,15 @@ struct AskAIPanel: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(send)
                 if ai.state == .running {
-                    Button("Stop") { ai.stop() }
+                    StopButton { ai.stop() }
                 } else {
-                    Button(question.isEmpty ? "Recommend" : "Ask", action: send)
-                        .keyboardShortcut(.defaultAction)
+                    Button(action: send) {
+                        Label(question.isEmpty ? "Recommend" : "Ask", systemImage: Icon.ai)
+                    }
+                    .actionStyle(.primary)
+                    .keyboardShortcut(.defaultAction)
                 }
             }
-            .glassButtonStyle()
 
             Divider()
             answerArea
@@ -111,7 +112,7 @@ struct AskAIPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles").foregroundStyle(Theme.brand)
+            Image(systemName: Icon.ai).foregroundStyle(Theme.brand)
             Text("Ask AI").font(.headline)
             Text("· \(page.title)").foregroundStyle(Theme.inkSecondary)
             Spacer()
@@ -138,7 +139,7 @@ struct AskAIPanel: View {
             HStack(spacing: 6) {
                 ForEach(Self.suggestions(for: page), id: \.self) { s in
                     Button(s) { question = s; send() }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .actionStyle(.secondary).controlSize(.small)
                         .disabled(ai.state == .running)
                 }
             }
@@ -159,7 +160,7 @@ struct AskAIPanel: View {
                 case .running, .done:
                     if ai.answer.isEmpty {
                         HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
+                            ScanPulse()
                             Text("\(prefs.aiAgentKind.title) is reading the snapshot…").foregroundStyle(Theme.inkSecondary)
                         }
                     }
@@ -174,17 +175,18 @@ struct AskAIPanel: View {
     private var footer: some View {
         HStack(spacing: 10) {
             Label(prefs.aiAgentKind.staysOnMac ? "Stays on this Mac" : "Sent to \(prefs.aiAgentKind.title)'s provider",
-                  systemImage: prefs.aiAgentKind.staysOnMac ? "lock" : "icloud")
+                  systemImage: prefs.aiAgentKind.staysOnMac ? Icon.locked : "icloud")
                 .font(.caption).foregroundStyle(Theme.inkSecondary)
             Spacer()
             if !ai.lastPrompt.isEmpty {
-                Button("What was sent") { showPrompt = true }.controlSize(.small)
+                Button("What was sent") { showPrompt = true }.actionStyle(.link).font(.caption)
             }
             if !ai.answer.isEmpty {
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(ai.answer, forType: .string)
-                } label: { Label("Copy", systemImage: "doc.on.doc") }
+                } label: { Label("Copy", systemImage: Icon.copy) }
+                .actionStyle(.secondary)
                 .controlSize(.small)
             }
         }

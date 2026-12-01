@@ -21,18 +21,17 @@ struct AppsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            PageHeader(title: L("Apps"), subtitle: subtitle)
+            PageHeader(title: L("Apps"), subtitle: subtitle, page: .apps)
             ChipPicker(items: Tab.allCases.map { ($0, L($0.rawValue)) },
                        counts: [.installed: catalog.apps.count, .startup: catalog.startupItems.count],
                        selection: $tab)
                 .fixedSize()
             HStack(spacing: 10) {
                 FilterField(prompt: tab == .installed ? L("Filter apps") : "Filter startup items", text: $search)
-                Button { catalog.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .glassButtonStyle()
-                    .tint(Theme.brand)
+                Button { catalog.reload() } label: { Label("Refresh", systemImage: Icon.refresh) }
+                    .actionStyle(.secondary)
                     .disabled(catalog.loading)
-                if catalog.loading { ProgressView().controlSize(.small) }
+                if catalog.loading { ScanPulse() }
                 Spacer()
             }
 
@@ -47,6 +46,7 @@ struct AppsView: View {
             .scrollContentBackground(.hidden)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
             .tileSurface()
+            .glassAppear(2)
         }
         .padding(24)
         .onAppear { catalog.loadIfNeeded() }
@@ -143,7 +143,7 @@ struct StartupItemsList: View {
         List {
             if !helper.isEnabled {
                 Label("Turn on the privileged helper in Settings to switch launch daemons on or off.",
-                      systemImage: "lock").foregroundStyle(Theme.inkSecondary)
+                      systemImage: Icon.locked).foregroundStyle(Theme.inkSecondary)
             }
             ForEach(grouped, id: \.0) { kind, items in
                 Section(kind.rawValue) {
@@ -161,13 +161,13 @@ struct StartupItemsList: View {
             if let app = item.appPath {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: app)).resizable().frame(width: 20, height: 20)
             } else {
-                Image(systemName: "gearshape").frame(width: 20)
+                Image(systemName: Icon.settings).frame(width: 20)
             }
             VStack(alignment: .leading) {
                 Text(item.label).lineLimit(1)
                 HStack(spacing: 4) {
                     if let name = item.appName, let path = item.appPath {
-                        Button(name) { nav.showDetails(forBundlePath: path) }.buttonStyle(.link)
+                        Button(name) { nav.showDetails(forBundlePath: path) }.actionStyle(.link)
                     } else {
                         Text("Unknown app")
                     }
@@ -177,10 +177,7 @@ struct StartupItemsList: View {
             }
             Spacer()
             if let path = item.path {
-                Button { NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "") } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .buttonStyle(.borderless)
+                RevealButton(urls: [URL(fileURLWithPath: path)], iconOnly: true)
             }
             Toggle("", isOn: Binding(get: { item.isEnabled }, set: { on in toggle(item, on) }))
                 .toggleStyle(.switch).labelsHidden()

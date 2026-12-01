@@ -50,13 +50,17 @@ enum CleanupScanner {
     static let projectRoots = ["Developer", "Projects", "Code", "code", "src", "dev", "Documents", "Desktop", "GitHub"]
 
     static func scan(keepList: Set<String>, installedBundleIDs: Set<String>,
+                     found: ((Int64, Int) -> Void)? = nil,
                      progress: @escaping (String) -> Void) -> [CleanupItem] {
         var items: [CleanupItem] = []
+        var runningTotal: Int64 = 0
         func add(_ c: CleanupItem.Category, _ url: URL, note: String? = nil, owner: String? = nil) {
             guard fm.fileExists(atPath: url.path), !isKept(url, keepList) else { return }
             let size = InstalledAppsScanner.directorySize(url)
             if size > 1_000_000 || c.reviewOnly && size > 0 {
                 items.append(CleanupItem(category: c, url: url, size: size, note: note, ownerBundleID: owner))
+                runningTotal += size
+                found?(runningTotal, items.count)
             }
         }
 

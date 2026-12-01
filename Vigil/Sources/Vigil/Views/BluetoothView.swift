@@ -13,14 +13,14 @@ struct BluetoothView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                PageHeader(title: L("Bluetooth"), subtitle: "Controller on \(Host.current().localizedName ?? "this Mac")") {
+                PageHeader(title: L("Bluetooth"), subtitle: "Bluetooth on \(Host.current().localizedName ?? "this Mac") · \(bt.connected.count) connected", page: .bluetooth) {
                     HStack(spacing: 8) {
-                        Button("Bluetooth Settings…") {
+                        Button {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
-                        }
-                        Button { bt.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        } label: { Label("Bluetooth Settings…", systemImage: Icon.systemSettings) }
+                        Button { bt.refresh() } label: { Label("Refresh", systemImage: Icon.refresh) }
                     }
-                    .glassButtonStyle()
+                    .actionStyle(.secondary)
                 }
 
                 if !bt.poweredOn {
@@ -72,6 +72,7 @@ struct BluetoothView: View {
                 }
             }
             .tileSurface()
+            .glassAppear(2)
         }
     }
 
@@ -81,13 +82,13 @@ struct BluetoothView: View {
                 sectionTitle("Nearby", bt.nearby.count)
                 Spacer()
                 if bt.isScanning {
-                    ProgressView().controlSize(.small)
-                    Button("Stop") { bt.stopScan() }.glassButtonStyle()
+                    ScanPulse()
+                    StopButton { bt.stopScan() }
                 } else {
                     Button { bt.startScan() } label: {
-                        Label(L("Scan nearby"), systemImage: "dot.radiowaves.left.and.right")
+                        Label(L("Scan nearby"), systemImage: Icon.nearby)
                     }
-                    .glassButtonStyle()
+                    .actionStyle(.secondary)
                 }
             }
             VStack(spacing: 0) {
@@ -106,6 +107,7 @@ struct BluetoothView: View {
                 }
             }
             .tileSurface()
+            .glassAppear(2)
         }
     }
 
@@ -119,8 +121,8 @@ struct BluetoothView: View {
     private var columnHeader: some View {
         HStack {
             Text("Device").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Signal").frame(width: 110, alignment: .leading)
-            Text("Battery").frame(width: 130, alignment: .leading)
+            Term("Signal", Explain.signal).frame(width: 110, alignment: .leading)
+            Term("Battery", Explain.battery).frame(width: 130, alignment: .leading)
             Spacer().frame(width: 150)
         }
         .font(.caption.weight(.medium)).foregroundStyle(Theme.inkSecondary)
@@ -158,15 +160,14 @@ struct BluetoothView: View {
                     Button("Pair") { bt.pair(d) }
                 }
                 if bt.paired.contains(where: { $0.id == d.id }) {
-                    Menu {
+                    IconMenu(help: "More actions for \(d.name)") {
                         Button(L("Rename…")) { newName = d.name; renaming = d }
                         Divider()
                         Button(L("Forget…"), role: .destructive) { confirmForget = d }
-                    } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28)
+                    }
                 }
             }
-            .glassButtonStyle()
+            .actionStyle(.secondary)
             .frame(width: 150, alignment: .trailing)
         }
         .padding(.horizontal, 14).padding(.vertical, 9)

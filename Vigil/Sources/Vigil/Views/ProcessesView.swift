@@ -60,7 +60,8 @@ struct ProcessesView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             PageHeader(title: L("Processes"),
-                       subtitle: "\(monitor.processes.count.formatted()) processes · \(monitor.threadCount.formatted()) threads")
+                       subtitle: "\(monitor.processes.count.formatted()) processes · \(monitor.threadCount.formatted()) threads",
+                       page: .processes)
             HStack(spacing: 10) {
                 ChipPicker(items: Filter.allCases.map { ($0, $0.rawValue) },
                            counts: [
@@ -89,7 +90,7 @@ struct ProcessesView: View {
                 .menuStyle(.borderlessButton).fixedSize()
                 Spacer()
                 if !helper.isEnabled {
-                    Image(systemName: "lock").foregroundStyle(Theme.inkMuted)
+                    Image(systemName: Icon.locked).foregroundStyle(Theme.inkMuted)
                         .help("Other users' processes show partial data. Turn on the helper in Settings › Privacy.")
                 }
                 FilterField(prompt: "Filter by name, user or PID", text: $text)
@@ -189,6 +190,7 @@ struct ProcessesView: View {
             }
         }
         .tileSurface()
+        .glassAppear(2)
     }
 
     private func sectionHeader(_ title: String, count: Int) -> some View {
@@ -196,7 +198,7 @@ struct ProcessesView: View {
             if collapsed.contains(title) { collapsed.remove(title) } else { collapsed.insert(title) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                Image(systemName: Icon.disclosure).font(.caption2.weight(.bold))
                     .rotationEffect(.degrees(collapsed.contains(title) ? 0 : 90))
                 Text("\(title) — \(count)").font(.callout.weight(.semibold)).monospacedDigit()
                 Spacer()
@@ -211,12 +213,12 @@ struct ProcessesView: View {
     private var columnHeader: some View {
         HStack(spacing: 0) {
             sortHeader("Name", .name).frame(maxWidth: .infinity, alignment: .leading)
-            sortHeader("PID", .pid).frame(width: 64, alignment: .trailing)
-            sortHeader("User", .user).frame(width: 90, alignment: .leading).padding(.leading, 14)
-            sortHeader("CPU", .cpu).frame(width: 110, alignment: .leading)
-            sortHeader("Memory", .memory).frame(width: 90, alignment: .trailing)
-            sortHeader("Threads", .threads).frame(width: 70, alignment: .trailing)
-            sortHeader("Power draw", .power).frame(width: 96, alignment: .trailing)
+            sortHeader("PID", .pid, Explain.pid).frame(width: 64, alignment: .trailing)
+            sortHeader("User", .user, Explain.user).frame(width: 90, alignment: .leading).padding(.leading, 14)
+            sortHeader("CPU", .cpu, Explain.cpu).frame(width: 110, alignment: .leading)
+            sortHeader("Memory", .memory, Explain.memory).frame(width: 90, alignment: .trailing)
+            sortHeader("Threads", .threads, Explain.threads).frame(width: 70, alignment: .trailing)
+            sortHeader("Power draw", .power, Explain.power).frame(width: 96, alignment: .trailing)
             Text("").frame(width: 88) // row actions
         }
         .font(.caption.weight(.medium))
@@ -224,12 +226,12 @@ struct ProcessesView: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
     }
 
-    private func sortHeader(_ title: String, _ key: SortKey) -> some View {
+    private func sortHeader(_ title: String, _ key: SortKey, _ explanation: String? = nil) -> some View {
         Button {
             if sort == key { ascending.toggle() } else { sort = key; ascending = key == .name || key == .user || key == .pid }
         } label: {
             HStack(spacing: 3) {
-                Text(title)
+                if let explanation { Term(title, explanation) } else { Text(title) }
                 if sort == key { Image(systemName: ascending ? "chevron.up" : "chevron.down").font(.caption2) }
             }
             .foregroundStyle(sort == key ? Theme.inkSecondary : Theme.inkMuted)
@@ -307,21 +309,12 @@ struct ProcessTableRow<More: View>: View {
             if selected || hovering {
                 HStack(spacing: 2) {
                     if row.isApp {
-                        Button(action: { onQuit?() }) {
-                            Image(systemName: "xmark.circle").help(L("Quit"))
-                        }
+                        IconButton(Icon.quit, help: L("Quit")) { onQuit?() }
                     }
-                    Button(role: .destructive, action: { onForceQuit?() }) {
-                        Image(systemName: "xmark.octagon.fill").help(L("Force Quit"))
-                    }
-                    .tint(Theme.Status.critical.color)
-                    Menu {
-                        moreMenu()
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
+                    IconButton(Icon.forceQuit, help: L("Force Quit"), tint: Theme.Status.critical.color,
+                               role: .destructive) { onForceQuit?() }
+                    IconMenu(help: "More actions for \(row.name)") { moreMenu() }
                 }
-                .buttonStyle(.borderless)
                 .frame(width: 88, alignment: .trailing)
             } else {
                 Color.clear.frame(width: 88)
@@ -364,12 +357,14 @@ struct ProcessInspector: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Sample") { ProcessActions.sample(row.pid) }
-                    Button(L("Quit")) { ProcessActions.quit(row.pid) }
-                    Button(L("Force Quit"), role: .destructive, action: onForceQuit)
-                        .tint(Theme.Status.critical.color)
+                    Button { ProcessActions.sample(row.pid) } label: { Label("Sample", systemImage: Icon.sample) }
+                        .actionStyle(.secondary)
+                    Button { ProcessActions.quit(row.pid) } label: { Label(L("Quit"), systemImage: Icon.quit) }
+                        .actionStyle(.secondary)
+                    Button(role: .destructive, action: onForceQuit) { Label(L("Force Quit"), systemImage: Icon.forceQuit) }
+                        .actionStyle(.destructive)
                 }
-                .glassButtonStyle()
+                .controlSize(.small)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
@@ -407,14 +402,17 @@ struct ProcessInspector: View {
                 Divider()
                 HStack(spacing: 16) {
                     if !row.path.isEmpty {
-                        Button("Reveal in Finder") { NSWorkspace.shared.selectFile(row.path, inFileViewerRootedAtPath: "") }
+                        Button { NSWorkspace.shared.selectFile(row.path, inFileViewerRootedAtPath: "") } label: {
+                            Label("Show in Finder", systemImage: Icon.reveal)
+                        }
                     }
                     if let b = row.appBundlePath {
-                        Button("Show App Details") { nav.showDetails(forBundlePath: b) }
+                        Button { nav.showDetails(forBundlePath: b) } label: {
+                            Label("Show App Details", systemImage: Icon.open)
+                        }
                     }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.brand)
+                .actionStyle(.link)
             }
             .padding(Theme.tilePadding)
         }

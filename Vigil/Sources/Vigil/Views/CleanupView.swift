@@ -14,11 +14,14 @@ struct CleanupView: View {
     @State private var focused: URL?
     @State private var scanning = false
     @State private var scanStep = ""
+    @State private var foundBytes: Int64 = 0
+    @State private var foundCount = 0
     @State private var permanent = false
     @State private var confirm = false
     @State private var blockers: [NSRunningApplication] = []
     @State private var result: String?
     @State private var optimizeStatus: [CleanupEngine.OptimizeTask: String] = [:]
+    @State private var celebrate: (bytes: Int64, count: Int)?
 
     enum Tab: String, CaseIterable, Identifiable {
         case clean = "Clean", review = "Review", optimize = "Optimize", keep = "Keep list", history = "History"
@@ -27,15 +30,13 @@ struct CleanupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            PageHeader(title: L("Cleanup"), subtitle: subtitle) {
+            PageHeader(title: L("Cleanup"), subtitle: subtitle, page: .cleanup) {
                 HStack(spacing: 8) {
                     if scanning {
-                        ProgressView().controlSize(.small)
+                        ScanPulse()
                         Text(scanStep).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
                     }
-                    Button(items.isEmpty ? L("Scan") : "Scan Again", action: scan)
-                        .glassButtonStyle()
-                        .disabled(scanning)
+                    ScanButton(again: !items.isEmpty, disabled: scanning, action: scan)
                 }
             }
 
@@ -45,6 +46,8 @@ struct CleanupView: View {
                 .fixedSize()
 
             switch tab {
+            case .clean where scanning, .review where scanning:
+                cleanupScanStage
             case .clean:
                 if !items.isEmpty { summary }
                 listAndDetail(reviewOnly: false)
@@ -75,6 +78,15 @@ struct CleanupView: View {
         .alert("Cleanup finished", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK") {}
         } message: { Text(result ?? "") }
+        .overlay {
+            if let c = celebrate {
+                CleanCelebration(bytes: c.bytes,
+                                 detail: "\(c.count) item\(c.count == 1 ? "" : "s") · \(permanent ? "deleted permanently" : "in the Trash")") {
+                    celebrate = nil
+                }
+                .transition(.opacity)
+            }
+        }
     }
 
     private func panel<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -120,6 +132,7 @@ struct CleanupView: View {
                     Text(Format.bytes(picked))
                         .font(.system(size: 44, weight: .bold).monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.6)
+                        .rollingNumber(picked)
                     Text("of \(Format.bytes(found)) found").foregroundStyle(Theme.inkSecondary).lineLimit(1)
                 }
                 categoryBar
@@ -164,10 +177,26 @@ struct CleanupView: View {
                 }
             }
             .clipShape(Capsule())
+            // Segments glide as you tick and untick items.
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: selected)
         }
         .background(Capsule().fill(Color.primary.opacity(0.06)))
         .accessibilityElement()
         .accessibilityLabel("Selected by category")
+    }
+
+    // MARK: Scanning
+
+    private var cleanupScanStage: some View {
+        ScanStage(title: "Looking for space you can free",
+                  steps: ScanStage.cleanupSteps,
+                  current: scanStep,
+                  found: Format.bytes(foundBytes),
+                  foundCaption: foundCount == 1 ? "in 1 item" : "in \(foundCount) items",
+                  detail: "Nothing is removed until you review it",
+                  tint: Theme.sidebarColor(.cleanup))
+            .tileSurface()
+            .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
     // MARK: List + detail
@@ -275,10 +304,10 @@ struct CleanupView: View {
                 fact("Does it come back?", c.comesBack, good: c.comesBackIsGood)
                 fact("Goes to", goesTo(item))
                 HStack(spacing: 8) {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                    Button("Never Offer") { neverOffer(item) }
+                    RevealButton(urls: [item.url])
+                    Button { neverOffer(item) } label: { Label("Never Offer", systemImage: Icon.neverOffer) }
                 }
-                .glassButtonStyle()
+                .actionStyle(.secondary)
                 .controlSize(.small)
                 Spacer(minLength: 0)
             }
@@ -286,7 +315,7 @@ struct CleanupView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .tileSurface()
         } else {
-            EmptyState(icon: "sparkles", title: "Nothing selected",
+            EmptyState(icon: Icon.clean, title: "Nothing selected",
                        message: "Select an item to see what it is and whether it comes back.")
                 .tileSurface()
         }
@@ -319,6 +348,7 @@ struct CleanupView: View {
         return HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(Format.bytes(total(picked))).font(.headline.monospacedDigit())
+                    .rollingNumber(total(picked))
                 Text("\(picked.count) item\(picked.count == 1 ? "" : "s") · \(permanent ? "deleted permanently" : "to the Trash")")
                     .font(.caption).foregroundStyle(Theme.inkSecondary)
             }
@@ -328,10 +358,9 @@ struct CleanupView: View {
                 blockers = engine.blockingApps(for: picked)
                 confirm = true
             } label: {
-                Text(L("Clean") + "…").fontWeight(.semibold).frame(minWidth: 90)
+                Label(L("Clean") + "…", systemImage: Icon.clean).fontWeight(.semibold).frame(minWidth: 90)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.brand)
+            .actionStyle(permanent ? .destructive : .primary)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(picked.isEmpty)
@@ -353,11 +382,12 @@ struct CleanupView: View {
                     if let s = optimizeStatus[task] { Text(s).font(.caption).foregroundStyle(Theme.inkSecondary) }
                 }
                 Spacer()
-                Button("Run") {
+                Button {
                     optimizeStatus[task] = "Running…"
                     engine.run(task) { _, msg in optimizeStatus[task] = msg }
-                }
-                .glassButtonStyle()
+                } label: { Label("Run", systemImage: Icon.run) }
+                .actionStyle(.secondary)
+                .controlSize(.small)
                 .disabled(task.needsHelper && !helper.isEnabled)
                 .help(task.needsHelper && !helper.isEnabled ? "Needs the privileged helper" : "")
             }
@@ -373,16 +403,18 @@ struct CleanupView: View {
                 HStack {
                     Text(path).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button("Remove") { engine.unkeep(path) }
+                    IconButton(Icon.remove, help: "Remove from Keep list") { engine.unkeep(path) }
                 }
             }
-            Button("Add Folder…") {
+            Button {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true
                 panel.canChooseFiles = false
                 panel.allowsMultipleSelection = true
                 if panel.runModal() == .OK { panel.urls.forEach(engine.keep) }
-            }
+            } label: { Label("Add Folder…", systemImage: Icon.add) }
+            .actionStyle(.secondary)
+            .controlSize(.small)
         }
     }
 
@@ -415,14 +447,18 @@ struct CleanupView: View {
     }
 
     private func scan() {
-        scanning = true
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { scanning = true }
+        foundBytes = 0
+        foundCount = 0
         items = []
         selected = []
         focused = nil
         let keep = engine.keepList
         let ids = Set(catalog.apps.map(\.bundleID).filter { !$0.isEmpty })
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = CleanupScanner.scan(keepList: keep, installedBundleIDs: ids) { step in
+            let found = CleanupScanner.scan(keepList: keep, installedBundleIDs: ids, found: { bytes, count in
+                DispatchQueue.main.async { foundBytes = bytes; foundCount = count }
+            }) { step in
                 DispatchQueue.main.async { scanStep = step }
             }
             DispatchQueue.main.async {
@@ -430,7 +466,7 @@ struct CleanupView: View {
                 CleanupBoard.shared.update(with: found)
                 // Only Safe items are preselected. Check first and Your files stay unticked.
                 selected = Set(found.filter { $0.category.level == .safe && !$0.category.reviewOnly }.map(\.url))
-                scanning = false
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { scanning = false }
                 scanStep = ""
             }
         }
@@ -450,11 +486,13 @@ struct CleanupView: View {
             selected.subtract(removed)
             if let f = focused, removed.contains(f) { focused = nil }
             CleanupBoard.shared.update(with: items)
-            var msg = "Freed \(Format.bytes(outcome.freed))."
-            if !outcome.failed.isEmpty {
-                msg += "\n\(outcome.failed.count) items couldn't be removed:\n"
-                    + outcome.failed.prefix(5).map { "\($0.0.lastPathComponent): \($0.1)" }.joined(separator: "\n")
+            guard !outcome.failed.isEmpty else {
+                celebrate = (outcome.freed, outcome.removed.count)
+                return
             }
+            var msg = "Freed \(Format.bytes(outcome.freed))."
+            msg += "\n\(outcome.failed.count) items couldn't be removed:\n"
+                + outcome.failed.prefix(5).map { "\($0.0.lastPathComponent): \($0.1)" }.joined(separator: "\n")
             result = msg
         }
     }

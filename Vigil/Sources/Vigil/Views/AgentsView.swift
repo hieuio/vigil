@@ -11,30 +11,28 @@ struct AgentsView: View {
     @State private var confirm = false
     @State private var cleaning = false
     @State private var result: String?
+    @State private var celebrate: (bytes: Int64, count: Int)?
 
     /// A project whose chat logs grew this much in a day gets a warning banner.
     private static let growthAlert: Int64 = 5_000_000_000
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            PageHeader(title: L("Agents"), subtitle: subtitle) {
+            PageHeader(title: L("Agents"), subtitle: subtitle, page: .agents) {
                 HStack(spacing: 8) {
                     if store.scanning {
-                        ProgressView().controlSize(.small)
+                        ScanPulse()
                         Text(store.step).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
                     }
-                    Button(L("Scan")) { store.scan() }
-                        .disabled(store.scanning || cleaning)
-                        .tint(Theme.brand)
+                    ScanButton(again: !store.items.isEmpty, disabled: store.scanning || cleaning) { store.scan() }
                 }
             }
 
-            Picker("", selection: $tab) {
-                Text("Chats").tag(AgentItem.Kind.chats)
-                Text("Worktrees").tag(AgentItem.Kind.worktree)
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 320)
-            .tint(Theme.brand)
+            ChipPicker(items: [(AgentItem.Kind.chats, "Chats"), (AgentItem.Kind.worktree, "Worktrees")],
+                       counts: [.chats: store.items.filter { $0.kind == .chats }.count,
+                                .worktree: store.items.filter { $0.kind == .worktree }.count],
+                       selection: $tab)
+                .fixedSize()
 
             summary
             if tab == .chats, let grower = fastestGrowing { growthBanner(grower) }
@@ -43,6 +41,7 @@ struct AgentsView: View {
                 list
                 footer
             }
+            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: store.scanning)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .tileSurface()
         }
@@ -59,6 +58,14 @@ struct AgentsView: View {
         .alert("Agents cleanup finished", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK") {}
         } message: { Text(result ?? "") }
+        .overlay {
+            if let c = celebrate {
+                CleanCelebration(bytes: c.bytes, detail: "\(c.count) item\(c.count == 1 ? "" : "s") cleaned up") {
+                    celebrate = nil
+                }
+                .transition(.opacity)
+            }
+        }
     }
 
     // MARK: Data
@@ -136,6 +143,7 @@ struct AgentsView: View {
             }
             Spacer()
             Button("Show") { expanded.insert(item.id) }
+                .actionStyle(.secondary).controlSize(.small)
         }
         .padding(12)
         .background(AgentItem.Level.check.color.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
@@ -144,14 +152,21 @@ struct AgentsView: View {
     // MARK: List
 
     @ViewBuilder private var list: some View {
-        if shown.isEmpty {
-            if store.scanning {
-                EmptyState(icon: "magnifyingglass", title: "Scanning…", message: store.step)
-            } else if tab == .chats {
-                EmptyState(icon: "bubble.left.and.bubble.right", title: "No agent chats found",
+        if store.scanning {
+            ScanStage(title: "Looking through agent history",
+                      steps: ScanStage.agentSteps,
+                      current: store.step,
+                      found: store.items.isEmpty ? nil : Format.bytes(store.items.reduce(0) { $0 + $1.size }),
+                      foundCaption: "found last time",
+                      detail: "Reading ~/.claude, ~/.codex and your git repositories",
+                      tint: Theme.sidebarColor(.agents))
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        } else if shown.isEmpty {
+            if tab == .chats {
+                EmptyState(icon: Icon.chats, title: "No agent chats found",
                            message: "Vigil looks in ~/.claude/projects and ~/.codex for chat history.")
             } else {
-                EmptyState(icon: "arrow.triangle.branch", title: "No extra worktrees",
+                EmptyState(icon: Icon.worktree, title: "No extra worktrees",
                            message: AgentScanner.hasGit
                            ? "Vigil checks repositories under \(CleanupScanner.projectRoots.prefix(4).joined(separator: ", ")) and more."
                            : "Install the Xcode command line tools so Vigil can ask git about worktrees.")
@@ -198,7 +213,7 @@ struct AgentsView: View {
                     .frame(width: 96, alignment: .trailing)
                 Text(Format.bytes(item.size)).fontWeight(.semibold).monospacedDigit()
                     .frame(width: 84, alignment: .trailing)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkMuted)
+                Image(systemName: Icon.disclosure).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkMuted)
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
             .contentShape(Rectangle())
@@ -266,12 +281,15 @@ struct AgentsView: View {
                                : "Removed with git, never forced. Space shared by APFS clones isn't freed.")
                 .font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(2)
             Spacer()
-            if cleaning { ProgressView().controlSize(.small) }
+            if cleaning { ScanPulse() }
             Text("\(Format.bytes(total(picked))) selected").monospacedDigit().foregroundStyle(Theme.brand)
-            Button(L("Clean") + "…") { confirm = true }
-                .keyboardShortcut(.defaultAction)
-                .tint(Theme.brand)
-                .disabled(picked.isEmpty || cleaning || store.scanning)
+                .rollingNumber(total(picked))
+            Button { confirm = true } label: {
+                Label(L("Clean") + "…", systemImage: Icon.clean).fontWeight(.semibold)
+            }
+            .actionStyle(.primary)
+            .keyboardShortcut(.defaultAction)
+            .disabled(picked.isEmpty || cleaning || store.scanning)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(Theme.tile)
@@ -307,10 +325,12 @@ struct AgentsView: View {
         store.clean(picked) { outcome in
             cleaning = false
             picked.forEach { selected.remove($0.id) }
-            var msg = "Freed about \(Format.bytes(outcome.freed)) from \(outcome.removed) item\(outcome.removed == 1 ? "" : "s")."
-            if !outcome.failed.isEmpty {
-                msg += "\n\nNot removed:\n" + outcome.failed.prefix(6).map { "• \($0.0): \($0.1)" }.joined(separator: "\n")
+            guard !outcome.failed.isEmpty else {
+                celebrate = (outcome.freed, outcome.removed)
+                return
             }
+            var msg = "Freed about \(Format.bytes(outcome.freed)) from \(outcome.removed) item\(outcome.removed == 1 ? "" : "s")."
+            msg += "\n\nNot removed:\n" + outcome.failed.prefix(6).map { "• \($0.0): \($0.1)" }.joined(separator: "\n")
             result = msg
         }
     }
@@ -324,6 +344,7 @@ private struct LevelBadge: View {
             .foregroundStyle(level.color)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(level.color.opacity(0.13), in: Capsule())
+            .help(level.meaning)
             .frame(width: 96, alignment: .leading)
     }
 }
@@ -346,15 +367,24 @@ extension AgentItem.Level {
         case .inUse: return .blue
         }
     }
+
+    var meaning: String {
+        switch self {
+        case .safe: return "Nothing would be lost: Vigil's own chats, or a worktree that is clean and merged."
+        case .check: return "You might want it back: a past chat, or commits that aren't merged. Look first."
+        case .yours: return "Has uncommitted changes. git won't remove it, and Vigil never forces it."
+        case .inUse: return "A tool is using it right now, so it can't be cleaned yet."
+        }
+    }
 }
 
 extension AgentItem.Tool {
     var symbol: String {
         switch self {
-        case .claude: return "sparkle"
-        case .codex: return "terminal"
+        case .claude: return "asterisk"
+        case .codex: return "chevron.left.forwardslash.chevron.right"
         case .vigil: return "eye"
-        case .git: return "arrow.triangle.branch"
+        case .git: return Icon.worktree
         }
     }
 

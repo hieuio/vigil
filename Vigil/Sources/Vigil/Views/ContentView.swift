@@ -89,6 +89,7 @@ struct ContentView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var loc = Localizer.shared
     @ObservedObject private var license = LicenseManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Fixed sidebar width — NavigationSplitView's min column width is not
     /// enforced on drag and collapsed to a badge-only strip in testing.
@@ -103,12 +104,20 @@ struct ContentView: View {
                     .panelSurface()
 
                 NavigationStack {
-                    page(nav.page)
+                    // Re-identified per page so switching pages fades and lifts in.
+                    ZStack {
+                        page(nav.page)
+                            .id(nav.page)
+                            .transition(reduceMotion ? .opacity
+                                        : .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.995)))
+                    }
+                    .animation(.spring(response: 0.38, dampingFraction: 0.9), value: nav.page)
                         .navigationTitle(nav.page.title)
                         .hideToolbarTitle()   // the page draws its own large title
                         .toolbar {
                             ToolbarItem(placement: .primaryAction) { QuickSearchField() }
                         }
+                        .glassToolbar()
                         .disabled(!license.isUnlocked && nav.page != .summary)
                         .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
                 }
@@ -119,9 +128,13 @@ struct ContentView: View {
 
             WindowStatusBar()
         }
-        .background(Theme.backdrop.ignoresSafeArea())
-        .sheet(item: $nav.detailApp) { app in AppDetailView(app: app) }
-        .sheet(isPresented: $nav.showQuickSearch) { QuickSearchView() }
+        .background(AmbientBackdrop())
+        .sheet(item: $nav.detailApp) { app in
+            AppDetailView(app: app).scrollContentBackground(.hidden).background(AmbientBackdrop(intensity: .subtle))
+        }
+        .sheet(isPresented: $nav.showQuickSearch) {
+            QuickSearchView().scrollContentBackground(.hidden).background(AmbientBackdrop(intensity: .subtle))
+        }
         .onAppear {
             applyPageNeeds(nav.page)
             BluetoothManager.shared.refresh()
@@ -160,6 +173,7 @@ struct ContentView: View {
         .listStyle(.sidebar)
         .accentColor(Theme.brand)
         .scrollContentBackground(.hidden)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: nav.page)
         .contextMenu(forSelectionType: Page.self) { pages in
             if let p = pages.first {
                 Button("Move Up") { prefs.move(p, by: -1) }
@@ -174,7 +188,7 @@ struct ContentView: View {
                 SidebarDiskCard()
                 licenseBadge
                 Button(action: openSettings) {
-                    Label(L("Settings"), systemImage: "gearshape")
+                    Label(L("Settings"), systemImage: Icon.settings)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -205,6 +219,7 @@ struct ContentView: View {
         return HStack(spacing: 10) {
             Image(systemName: p.icon)
                 .font(.system(size: 11, weight: .semibold))
+                .bounceOnChange(selected)
                 .foregroundStyle(.white)
                 .frame(width: 22, height: 22)
                 .background(Theme.sidebarColor(p).gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -324,6 +339,7 @@ struct SidebarTopConsumer: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .glassHover()
         .disabled(top == nil)
         .help(top.map { "Open \($0.name)" } ?? "")
         .accessibilityLabel("Using most CPU")
@@ -485,6 +501,7 @@ struct SidebarDiskCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .glassHover()
             .help("Open Disk space")
             .accessibilityLabel("\(v.name) free space")
             .accessibilityValue("\(Format.bytes(v.available)) free of \(Format.bytes(v.total))")
@@ -504,13 +521,13 @@ struct LicenseWall: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "lock").font(.largeTitle)
+            Image(systemName: Icon.locked).font(.largeTitle)
             Text("Your trial has ended").font(.title2)
             Text("Enter a license key to keep using every page. Summary stays free.")
                 .foregroundStyle(.secondary)
             HStack {
                 TextField("License key", text: $key).textFieldStyle(.roundedBorder).frame(width: 260)
-                Button("Activate") { license.activate(key: key) }.disabled(key.isEmpty || license.busy)
+                Button("Activate") { license.activate(key: key) }.actionStyle(.primary).disabled(key.isEmpty || license.busy)
             }
             if let e = license.lastError { Text(e).foregroundStyle(.red).font(.caption) }
         }

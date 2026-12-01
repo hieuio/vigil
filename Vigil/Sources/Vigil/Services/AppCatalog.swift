@@ -107,9 +107,9 @@ enum Page: String, CaseIterable, Identifiable {
         case .processes: return "list.bullet.indent"
         case .apps: return "app.badge"
         case .bluetooth: return "dot.radiowaves.left.and.right"
-        case .cleanup: return "sparkles"
+        case .cleanup: return Icon.clean
         case .agents: return "terminal"
-        case .diskSpace: return "square.grid.3x3.square"
+        case .diskSpace: return Icon.diskMap
         }
     }
 

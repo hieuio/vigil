@@ -23,7 +23,8 @@ struct DiskSpaceView: View {
                 PageHeader(
                     title: L("Disk space"),
                     subtitle: root.map { "\(Format.bytes($0.size)) · \(scanner.filesScanned) files" }
-                        ?? "Scan a disk or folder to see what takes up space"
+                        ?? "Scan a disk or folder to see what takes up space",
+                    page: .diskSpace
                 ) {
                     HStack(spacing: 8) {
                         Menu(scanTarget.path == "/" ? "Startup disk" : scanTarget.lastPathComponent) {
@@ -40,12 +41,10 @@ struct DiskSpaceView: View {
                         .frame(minWidth: 100, idealWidth: 140, maxWidth: 180)
 
                         if scanning {
-                            ProgressView().controlSize(.small)
-                            Button("Stop") { scanner.cancel() }
-                                .glassButtonStyle()
+                            ScanPulse()
+                            StopButton { scanner.cancel() }
                         } else {
-                            Button(L("Scan"), action: scan)
-                                .tint(Theme.brand)
+                            ScanButton(again: root != nil, action: scan)
                         }
                     }
                 }
@@ -58,11 +57,11 @@ struct DiskSpaceView: View {
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 240)
                         Spacer(minLength: 0)
-                        Button(L("Export CSV")) { exportCSV() }
-                            .glassButtonStyle()
+                        Button { exportCSV() } label: { Label(L("Export CSV"), systemImage: Icon.export) }
+                            .actionStyle(.secondary)
                             .fixedSize()
-                        Button(L("Move to Trash") + "…") { confirmTrash = true }
-                            .tint(Theme.brand)
+                        Button { confirmTrash = true } label: { Label(L("Move to Trash") + "…", systemImage: Icon.trash) }
+                            .actionStyle(.primary)
                             .disabled(selected.isEmpty)
                             .fixedSize()
                     }
@@ -72,37 +71,57 @@ struct DiskSpaceView: View {
 
             if let current {
                 HSplitView {
-                    folderTree.frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
+                    folderTree
+                        .scrollContentBackground(.hidden)
+                        .tileSurface()
+                        .padding(.leading, 24).padding(.trailing, 6).padding(.bottom, 20)
+                        .frame(minWidth: 240, idealWidth: 300, maxWidth: 340)
                     VStack(spacing: 0) {
                         breadcrumb(current)
                         Treemap(nodes: visibleChildren(current), selected: $selected) { node in
                             if node.isDirectory, !node.children.isEmpty {
-                                self.current = node
-                                selected = []
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+                                    self.current = node
+                                    selected = []
+                                }
                             }
                         }
                         .id(refreshToken)
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                        TreemapLegend()
                     }
-                    .frame(minWidth: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .tileSurface()
+                    .padding(.leading, 6).padding(.trailing, 24).padding(.bottom, 20)
+                    .frame(minWidth: 380)
+                    .glassAppear(2)
                 }
             } else {
                 VStack(spacing: 12) {
                     if scanning {
-                        ProgressView().tint(Theme.brand)
-                        Text(progress)
-                            .font(.caption)
-                            .foregroundStyle(Theme.inkSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        let parts = progress.components(separatedBy: " · ")
+                        ScanStage(title: "Measuring \(scanTarget.path == "/" ? "your startup disk" : scanTarget.lastPathComponent)",
+                                  steps: [],
+                                  current: "",
+                                  found: parts.first.flatMap { Int($0.components(separatedBy: " ").first ?? "") }
+                                      .map { "\($0.formatted()) files" },
+                                  foundCaption: "read so far",
+                                  detail: parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : "Starting…",
+                                  tint: Theme.sidebarColor(.diskSpace))
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     } else {
-                        Image(systemName: "square.grid.3x3.square")
-                            .font(.system(size: 44))
+                        Image(systemName: Icon.diskMap)
+                            .font(.system(size: 36, weight: .light))
                             .foregroundStyle(Theme.inkMuted)
                         Text("Pick a disk or folder and scan it to see what takes up space.")
                             .foregroundStyle(Theme.inkSecondary)
                         Text("Grant Full Disk Access in Settings for complete results.")
                             .font(.caption)
                             .foregroundStyle(Theme.inkMuted)
+                        Button(action: scan) { Label(L("Scan"), systemImage: Icon.scan).fontWeight(.semibold) }
+                            .actionStyle(.primary)
+                            .controlSize(.large)
+                            .padding(.top, 4)
                     }
                 }
                 .padding(Theme.tilePadding)
@@ -128,16 +147,15 @@ struct DiskSpaceView: View {
         while let x = n { chain.insert(x, at: 0); n = x.parent }
         return HStack(spacing: 4) {
             ForEach(chain) { c in
-                Button(c.name) { current = c; selected = [] }.buttonStyle(.link).tint(Theme.brand)
-                if c !== chain.last { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.inkMuted) }
+                Button(c.name) { current = c; selected = [] }.actionStyle(.link)
+                if c !== chain.last { Image(systemName: Icon.disclosure).font(.caption2).foregroundStyle(Theme.inkMuted) }
             }
             Spacer()
             Text(Format.bytes(node.size)).monospacedDigit().foregroundStyle(Theme.inkSecondary)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Theme.tile)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.tileBorder).frame(height: 1)
+            Rectangle().fill(Theme.tileBorder.opacity(0.6)).frame(height: 1)
         }
     }
 
@@ -189,7 +207,8 @@ struct DiskSpaceView: View {
     private var selectedNodes: [DiskNode] { selected.compactMap { index[$0] } }
 
     private func scan() {
-        scanning = true
+        progress = ""
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { scanning = true }
         root = nil
         current = nil
         selected = []
@@ -205,7 +224,7 @@ struct DiskSpaceView: View {
                 root = tree
                 current = tree
                 index = built
-                scanning = false
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { scanning = false }
             }
         }
     }
@@ -358,5 +377,37 @@ struct Treemap: View {
             }
             return CGRect(x: free.minX, y: free.minY + h, width: free.width, height: free.height - h)
         }
+    }
+}
+
+/// What the treemap colours mean. Matches `Treemap.color(for:)`.
+struct TreemapLegend: View {
+    private let items: [(String, Color)] = [
+        ("Folders & apps", Theme.Metric.disk.color),
+        ("Videos", Theme.Metric.memory.color),
+        ("Photos", Theme.Metric.temperature.color),
+        ("Music", Theme.Metric.system.color),
+        ("Archives & installers", Theme.Metric.gpu.color),
+        ("Other files", Theme.inkMuted),
+    ]
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(items, id: \.0) { name, color in
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(color.opacity(0.55))
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(color, lineWidth: 1))
+                        .frame(width: 11, height: 11)
+                    Text(name).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption).foregroundStyle(Theme.inkSecondary)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.tileBorder.opacity(0.6)).frame(height: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Colour key: folders and apps, videos, photos, music, archives and installers, other files")
     }
 }

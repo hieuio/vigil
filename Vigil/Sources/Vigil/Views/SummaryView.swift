@@ -20,31 +20,36 @@ struct SummaryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: L("Summary"), subtitle: machineLine)
+                PageHeader(title: L("Summary"), subtitle: machineLine, page: .summary)
+                    .glassAppear(0)
 
                 SummaryHeroRow()
+                    .glassAppear(1)
 
                 LazyVGrid(columns: kpiColumns, spacing: Theme.gap) {
-                    cpuKPI
-                    memoryKPI
-                    gpuKPI
-                    temperatureKPI
+                    cpuKPI.glassHover()
+                    memoryKPI.glassHover()
+                    gpuKPI.glassHover()
+                    temperatureKPI.glassHover()
                 }
+                .glassAppear(2)
 
                 HStack(alignment: .top, spacing: Theme.gap) {
-                    cpuChartCard
+                    cpuChartCard.glassHover()
                     memoryBreakdownCard
                         .frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
                 }
+                .glassAppear(3)
 
                 HStack(alignment: .top, spacing: Theme.gap) {
                     topApps
                     VStack(spacing: Theme.gap) {
                         networkCard
-                        diskCard
+                        diskCard.glassHover()
                     }
                     .frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
                 }
+                .glassAppear(4)
             }
             .padding(24)
         }
@@ -256,7 +261,7 @@ struct SummaryView: View {
             UnderlineTabs(items: UsageMetric.allCases.map { ($0, $0.title) }, selection: $metric)
 
             if ranked.isEmpty {
-                EmptyState(icon: "clock.arrow.circlepath",
+                EmptyState(icon: Icon.history,
                            title: monitor.saveHistory ? "Collecting history" : "History is off",
                            message: monitor.saveHistory
                                ? "Rankings appear after the first minute and fill in over time."
@@ -283,9 +288,9 @@ struct SummaryView: View {
             Button {
                 nav.page = .processes
             } label: {
-                Text("Show all \(monitor.processes.count) processes ›").foregroundStyle(Theme.brand)
+                Text("Show all \(monitor.processes.count) processes ›")
             }
-            .buttonStyle(.plain)
+            .actionStyle(.link)
         }
         .padding(Theme.tilePadding + 4)
         .frame(maxWidth: .infinity, alignment: .topLeading)

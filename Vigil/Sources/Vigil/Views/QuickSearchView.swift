@@ -48,33 +48,54 @@ struct QuickSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Image(systemName: Icon.search).font(.title3).foregroundStyle(Theme.brand)
                 TextField("Search processes, apps, disks, pages", text: $query)
                     .textFieldStyle(.plain).font(.title3)
                     .focused($focused)
                     .onSubmit { open(at: highlighted) }
             }
-            .padding(14)
-            Divider()
+            .padding(12)
+            .floatingGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.tileHighlight, lineWidth: 1))
+            .padding(12)
             ScrollViewReader { proxy in
                 List(Array(results.enumerated()), id: \.element.id) { i, r in
-                    HStack {
-                        Image(nsImage: r.icon).resizable().frame(width: 20, height: 20)
-                        VStack(alignment: .leading) {
-                            Text(r.title)
-                            Text(r.subtitle).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(nsImage: r.icon).resizable().frame(width: 22, height: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.title).fontWeight(i == highlighted ? .semibold : .regular)
+                            Text(r.subtitle).font(.caption).foregroundStyle(Theme.inkSecondary)
                         }
                         Spacer()
+                        if i == highlighted {
+                            Text("↩").font(.caption.weight(.semibold)).foregroundStyle(Theme.brand)
+                        }
                     }
-                    .padding(4)
-                    .background(i == highlighted ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(i == highlighted ? Theme.brand.opacity(0.16) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .contentShape(Rectangle())
                     .onTapGesture { open(at: i) }
+                    .listRowSeparator(.hidden)
                     .id(i)
                 }
                 .onChange(of: highlighted) { proxy.scrollTo($0) }
+                .overlay {
+                    if results.isEmpty {
+                        EmptyState(icon: Icon.search, title: "No matches",
+                                   message: "Try a process name, an app, a disk, or a page like Cleanup.")
+                    }
+                }
             }
+            HStack(spacing: 14) {
+                Text("↑↓ to move"); Text("↩ to open"); Text("esc to close")
+                Spacer()
+                Text(query.isEmpty ? "Type to search everything" : "\(results.count) results")
+            }
+            .font(.caption).foregroundStyle(Theme.inkMuted)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.tileBorder.opacity(0.6)).frame(height: 1) }
         }
         .frame(width: 520, height: 420)
         .onAppear { focused = true; catalog.loadIfNeeded(); monitor.wantsProcesses = true }

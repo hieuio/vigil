@@ -22,12 +22,14 @@ struct PerformanceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: L("Performance"),
-                       subtitle: "\(hw.chip) · \(monitor.diskIO.count + monitor.gpus.count + monitor.interfaces.count + 4) devices")
+                       subtitle: hw.chip.isEmpty ? "Temperature \(ThermalWords.current)" : "\(hw.chip) · Temperature \(ThermalWords.current)",
+                       page: .performance)
                 .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
 
             HSplitView {
                 deviceList
                     .tileSurface()
+                    .glassAppear(2)
                     .padding(.leading, 24).padding(.trailing, 8).padding(.bottom, 16)
                     .frame(minWidth: 270, idealWidth: 300, maxWidth: 340)
                 // Its own ScrollView, so the detail column scrolls independently (PERF-1).
@@ -91,9 +93,9 @@ struct PerformanceView: View {
                               nil, .network, monitor.interfaceHistories[i.name] ?? History(capacity: 1),
                               tag: .interface(i.name))
                 }
-                deviceRow(L("Power"), "Thermals \(thermalPressure)", Format.watts(monitor.power?.package),
+                deviceRow(L("Power"), "Power the chip draws", Format.watts(monitor.power?.package),
                           .power, monitor.powerHistory, tag: .power)
-                deviceRow(L("Thermals"), "Thermal pressure \(thermalPressure)", Format.temperature(monitor.cpuDie),
+                deviceRow(L("Thermals"), "Running \(ThermalWords.current)", Format.temperature(monitor.cpuDie),
                           .temperature, monitor.temperatureHistory, tag: .thermals)
                 if let b = monitor.battery {
                     deviceRow(L("Battery"), b.isCharging ? "Charging" : b.onAC ? "On power adapter" : "On battery",
@@ -141,15 +143,6 @@ struct PerformanceView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var thermalPressure: String {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: return "nominal"
-        case .fair: return "fair"
-        case .serious: return "serious"
-        case .critical: return "critical"
-        @unknown default: return "—"
-        }
-    }
 
     // MARK: Detail
 
@@ -198,7 +191,7 @@ struct PerformanceView: View {
             figures([("Today", Format.bytes(monitor.totals.netToday)), ("Last 7 days", Format.bytes(monitor.totals.net7d)),
                      ("Last 30 days", Format.bytes(monitor.totals.net30d))], note: "All interfaces")
         case .power:
-            header(L("Power"), "Package · thermals \(thermalPressure)", stats: [],
+            header(L("Power"), "Power the whole chip draws right now", stats: [],
                    headline: ("Total", Format.watts(monitor.power?.package)), metric: .power)
             chartPanel(monitor.powerHistory, .power, format: { Format.watts($0) })
             if let p = monitor.power {
@@ -212,7 +205,7 @@ struct PerformanceView: View {
             AppUseTable(title: "Energy use by app", rows: monitor.processes, value: { $0.watts },
                         format: { Format.watts($0) }, color: Theme.Metric.power.color)
         case .thermals:
-            header(L("Thermals"), "Thermal pressure \(thermalPressure)", stats: [],
+            header(L("Thermals"), "Running \(ThermalWords.current)", stats: [],
                    headline: ("CPU die", Format.temperature(monitor.cpuDie)), metric: .temperature)
             chartPanel(monitor.temperatureHistory, .temperature, format: { Format.temperature($0) }, filled: true)
             sensorList

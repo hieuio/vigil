@@ -22,10 +22,8 @@ struct AppDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(16)
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases) { Text(L($0.rawValue)).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16)
+            ChipPicker(items: Tab.allCases.map { ($0, L($0.rawValue)) }, selection: $tab)
+                .fixedSize().padding(.horizontal, 16)
             Divider().padding(.top, 10)
             Group {
                 switch tab {
@@ -58,37 +56,64 @@ struct AppDetailView: View {
         HStack(spacing: 12) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable().frame(width: 48, height: 48)
             VStack(alignment: .leading) {
-                Text(app.name).font(.title2)
+                Text(app.name).font(.title2.weight(.bold))
                 Text("\(app.version) · \(app.bundleID)").foregroundStyle(.secondary).font(.caption)
             }
             Spacer()
-            if !processes.isEmpty {
-                Button(L("Quit")) { processes.filter(\.isApp).forEach { ProcessActions.quit($0.pid) } }
-            } else {
-                Button("Open") { NSWorkspace.shared.open(app.url) }
+            Group {
+                if !processes.isEmpty {
+                    Button { processes.filter(\.isApp).forEach { ProcessActions.quit($0.pid) } } label: {
+                        Label(L("Quit"), systemImage: Icon.quit)
+                    }
+                } else {
+                    Button { NSWorkspace.shared.open(app.url) } label: { Label("Open", systemImage: Icon.open) }
+                }
+                if app.source != "System" {
+                    Button { confirmUninstall = true } label: { Label(L("Uninstall…"), systemImage: Icon.trash) }
+                }
             }
-            if app.source != "System" { Button(L("Uninstall…")) { confirmUninstall = true } }
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            .actionStyle(.secondary)
+            Button("Done") { dismiss() }
+                .actionStyle(.primary)
+                .keyboardShortcut(.cancelAction)
         }
     }
 
     private var processesTab: some View {
-        List(processes) { p in
+        VStack(spacing: 0) {
             HStack {
-                Text(p.name).lineLimit(1)
-                Text("\(p.pid)").foregroundStyle(.secondary).monospacedDigit()
-                Spacer()
-                Text(String(format: "%.1f%%", p.cpu)).monospacedDigit().frame(width: 60, alignment: .trailing)
-                Text(Format.bytes(p.memory)).monospacedDigit().frame(width: 80, alignment: .trailing)
-                Text(Format.watts(p.watts)).monospacedDigit().frame(width: 70, alignment: .trailing)
+                Text("Process").frame(maxWidth: .infinity, alignment: .leading)
+                Term("PID", Explain.pid).frame(width: 60, alignment: .trailing)
+                Term("CPU", Explain.cpu).frame(width: 60, alignment: .trailing)
+                Term("Memory", Explain.memory).frame(width: 80, alignment: .trailing)
+                Term("Power", Explain.power).frame(width: 70, alignment: .trailing)
             }
-            .contextMenu {
-                Button(L("Quit")) { ProcessActions.quit(p.pid) }
-                Button(L("Force Quit")) { ProcessActions.forceQuit(p.pid) }
-                Button("Sample Process") { ProcessActions.sample(p.pid) }
+            .font(.caption.weight(.medium)).foregroundStyle(Theme.inkSecondary)
+            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 4)
+            List(processes) { p in
+                HStack {
+                    Text(p.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("\(p.pid)").foregroundStyle(Theme.inkSecondary).monospacedDigit().frame(width: 60, alignment: .trailing)
+                    Text(String(format: "%.1f%%", p.cpu)).monospacedDigit().frame(width: 60, alignment: .trailing)
+                    Text(Format.bytes(p.memory)).monospacedDigit().frame(width: 80, alignment: .trailing)
+                    Text(Format.watts(p.watts)).monospacedDigit().frame(width: 70, alignment: .trailing)
+                }
+                .contextMenu {
+                    Button(L("Quit")) { ProcessActions.quit(p.pid) }
+                    Button(L("Force Quit")) { ProcessActions.forceQuit(p.pid) }
+                    Button("Sample Process") { ProcessActions.sample(p.pid) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if processes.isEmpty {
+                    EmptyState(icon: Icon.open, title: "Not running",
+                               message: "Open \(app.name) to see its processes and live usage here.")
+                }
             }
         }
-        .overlay { if processes.isEmpty { Text("Not running").foregroundStyle(.secondary) } }
+        .tileSurface()
+        .padding(16)
     }
 
     private var infoTab: some View {
@@ -156,10 +181,13 @@ struct AppPerformanceTab: View {
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.monospacedDigit())
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(Theme.inkSecondary)
+            Text(value).font(.title3.weight(.semibold).monospacedDigit()).rollingNumber(value)
         }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tileSurface()
     }
 
     private func load() {
@@ -184,16 +212,14 @@ struct AppStorageTab: View {
                         Text(cat.rawValue).frame(width: 160, alignment: .leading)
                         ProgressView(value: b.total > 0 ? Double(size) / Double(b.total) : 0)
                         Text(Format.bytes(size)).monospacedDigit().frame(width: 90, alignment: .trailing)
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting(b.paths[cat] ?? [])
-                        } label: { Image(systemName: "magnifyingglass") }
-                        .buttonStyle(.borderless).disabled((b.paths[cat] ?? []).isEmpty)
+                        RevealButton(urls: b.paths[cat] ?? [], iconOnly: true)
                     }
                 }
                 HStack {
-                    Button(L("Clear caches") + "…") { confirmClear = true }
+                    Button { confirmClear = true } label: { Label(L("Clear caches") + "…", systemImage: Icon.clean) }
+                        .actionStyle(.secondary)
                         .disabled((b.sizes[.caches] ?? 0) == 0 || clearing)
-                    if clearing { ProgressView().controlSize(.small); Text("Waiting for \(app.name) to quit…") }
+                    if clearing { ScanPulse(); Text("Waiting for \(app.name) to quit…") }
                     if let message { Text(message).foregroundStyle(.secondary) }
                 }
                 .padding(.top, 8)

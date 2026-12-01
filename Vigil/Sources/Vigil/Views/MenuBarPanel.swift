@@ -64,17 +64,21 @@ struct MenuBarPanel: View {
             .tileSurface()
 
             HStack {
-                Button("Open Vigil") { open(nil) }.keyboardShortcut(.defaultAction)
-                Button("Quick Search") { open { Navigator.shared.showQuickSearch = true } }
+                Button { open(nil) } label: { Label("Open Vigil", systemImage: Icon.open) }
+                    .actionStyle(.primary)
+                    .keyboardShortcut(.defaultAction)
+                Button { open { Navigator.shared.showQuickSearch = true } } label: {
+                    Label("Quick Search", systemImage: Icon.search)
+                }
+                .actionStyle(.secondary)
                 Spacer()
-                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                    .help("Quit Vigil").buttonStyle(.borderless)
+                IconButton(Icon.power, help: "Quit Vigil") { NSApp.terminate(nil) }
             }
-            .glassButtonStyle()
+            .controlSize(.small)
         }
         .padding(14)
         .frame(width: 320)
-        .background(Theme.backdrop)
+        .background(AmbientBackdrop(intensity: .subtle))
         .onAppear { monitor.wantsProcesses = true }
         // Main window sidebar top-consumer keeps processes live; don't clear on panel close.
     }

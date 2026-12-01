@@ -44,6 +44,7 @@ struct StatTile: View {
             Text(value)
                 .font(.system(size: 28, weight: .semibold).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.7)
+                .rollingNumber(value)
             if let caption {
                 Text(caption).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
             }
@@ -239,7 +240,7 @@ struct EmptyState: View {
             Text(title).font(.headline)
             Text(message).font(.callout).foregroundStyle(Theme.inkSecondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
-            if let action { Button(action.0, action: action.1).glassButtonStyle().padding(.top, 4) }
+            if let action { Button(action.0, action: action.1).actionStyle(.secondary).padding(.top, 4) }
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -249,28 +250,64 @@ struct EmptyState: View {
 // MARK: - Reference-app layout pieces
 
 /// Large page title with a one-line subtitle, as at the top of every page.
+/// With `page`, it adds the page's glass glyph, an ⓘ button, and the page's tips
+/// under the title until the person hides them.
 struct PageHeader<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
+    var page: Page? = nil
     @ViewBuilder var trailing: Trailing
 
+    @AppStorage("hiddenPageGuides") private var hiddenGuides = ""
+
+    private var guideHidden: Bool {
+        guard let page else { return true }
+        return hiddenGuides.split(separator: ",").contains(Substring(page.rawValue))
+    }
+
+    private func setGuide(hidden: Bool) {
+        guard let page else { return }
+        var set = Set(hiddenGuides.split(separator: ",").map(String.init))
+        if hidden { set.insert(page.rawValue) } else { set.remove(page.rawValue) }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+            hiddenGuides = set.sorted().joined(separator: ",")
+        }
+    }
+
     var body: some View {
-        HStack(alignment: .lastTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 26, weight: .bold))
-                if let subtitle {
-                    Text(subtitle).font(.callout).foregroundStyle(Theme.inkSecondary).monospacedDigit()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                if let page { PageGlyph(page: page, size: 40) }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(title).font(.system(size: 26, weight: .bold))
+                        if page != nil, guideHidden {
+                            IconButton("info.circle", help: "How this page works") { setGuide(hidden: false) }
+                                .transition(.opacity)
+                        }
+                    }
+                    if let subtitle {
+                        Text(subtitle).font(.callout).foregroundStyle(Theme.inkSecondary).monospacedDigit()
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                 }
+                Spacer(minLength: 16)
+                trailing
             }
-            Spacer(minLength: 16)
-            trailing
+            .glassAppear(0)
+            if let page, !guideHidden {
+                PageGuide(page: page) { setGuide(hidden: true) }
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)),
+                                            removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top))))
+                    .glassAppear(1)
+            }
         }
     }
 }
 
 extension PageHeader where Trailing == EmptyView {
-    init(title: String, subtitle: String? = nil) {
-        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    init(title: String, subtitle: String? = nil, page: Page? = nil) {
+        self.init(title: title, subtitle: subtitle, page: page) { EmptyView() }
     }
 }
 
@@ -295,6 +332,7 @@ struct KPIStatCard: View {
             Text(value)
                 .font(.system(size: 22, weight: .semibold).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.7)
+                .rollingNumber(value)
             if let delta {
                 Text(delta)
                     .font(.caption2.weight(.medium))
@@ -361,6 +399,7 @@ struct MetricCard: View {
             }
             Text(value).font(.system(size: 30, weight: .semibold).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.6)
+                .rollingNumber(value)
             Sparkline(values: values, maxValue: maxValue, interval: interval, format: format,
                       color: metric.color, fillOpacity: filled ? 0.35 : 0.10)
                 .frame(height: 64)
@@ -514,7 +553,7 @@ struct QuickSearchField: View {
     var body: some View {
         Button { Navigator.shared.showQuickSearch = true } label: {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: Icon.search)
                 Text("Search processes, disks, sensors").lineLimit(1)
                 Spacer(minLength: 12)
                 Text("⌘K").font(.caption.weight(.medium))
@@ -537,10 +576,10 @@ struct FilterField: View {
     @Binding var text: String
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Theme.inkMuted)
+            Image(systemName: Icon.filter).foregroundStyle(Theme.inkMuted)
             TextField(prompt, text: $text).textFieldStyle(.plain)
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { text = "" } label: { Image(systemName: Icon.clear) }
                     .buttonStyle(.plain).foregroundStyle(Theme.inkMuted)
             }
         }
@@ -574,10 +613,10 @@ struct DestructiveConfirm: View {
 
                 VStack(spacing: 8) {
                     Button(confirmTitle, action: onConfirm)
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.Status.critical.color)
+                        .actionStyle(.destructive)
                         .frame(maxWidth: .infinity)
                     Button(L("Cancel"), action: onCancel)
+                        .actionStyle(.secondary)
                         .keyboardShortcut(.cancelAction)
                         .frame(maxWidth: .infinity)
                 }

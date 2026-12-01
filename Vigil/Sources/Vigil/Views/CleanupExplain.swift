@@ -99,7 +99,7 @@ extension CleanupItem.Category {
         case .largeMedia: return "film"
         case .oldDownloads: return "arrow.down.circle"
         case .installers: return "opticaldiscdrive"
-        case .trash: return "trash"
+        case .trash: return Icon.trash
         }
     }
 
@@ -129,5 +129,6 @@ struct CleanupLevelBadge: View {
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(level.color.opacity(0.13), in: Capsule())
             .fixedSize()
+            .help(level.meaning)
     }
 }

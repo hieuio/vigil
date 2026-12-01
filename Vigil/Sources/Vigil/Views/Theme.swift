@@ -22,6 +22,8 @@ enum Theme {
     static let tileBorder = Color.primary.opacity(0.08)
     /// Inner top highlight that gives tiles their glass edge (light mode only).
     static let tileHighlight = dynamic(light: 0xffffff, dark: 0xffffff, lightAlpha: 0.75, darkAlpha: 0.04)
+    /// Top-down sheen under tile content: brighter glass at the top edge.
+    static let tileSheen = dynamic(light: 0xffffff, dark: 0xffffff, lightAlpha: 0.55, darkAlpha: 0.035)
 
     /// Window backdrop: mint → grey → lavender, matching the prototype. Dark mode
     /// keeps the same hues at very low lightness.
@@ -181,11 +183,18 @@ extension View {
         #endif
     }
 
-    /// Content tile: frosted surface, glass edge highlight, hairline ring and a soft lift.
+    /// Content tile: frosted surface, a soft sheen across the top, glass edge
+    /// highlight, hairline ring and a soft lift.
     func tileSurface() -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
         return self
-            .background(Theme.tile, in: shape)
+            .background {
+                ZStack {
+                    shape.fill(Theme.tile)
+                    shape.fill(LinearGradient(colors: [Theme.tileSheen, .clear], startPoint: .top, endPoint: .center))
+                }
+                .allowsHitTesting(false)
+            }
             .overlay(shape.strokeBorder(Theme.tileHighlight, lineWidth: 1).padding(0.5))
             .overlay(shape.strokeBorder(Theme.tileBorder, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.04), radius: 6, y: 2)

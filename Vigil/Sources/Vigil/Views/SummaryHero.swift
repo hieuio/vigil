@@ -53,10 +53,13 @@ struct SummaryHeroRow: View {
                     .font(.callout).foregroundStyle(Theme.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button(board.scanned ? "Review cleanup" : "Scan for cleanup") { nav.page = .cleanup }
-                        .buttonStyle(.borderedProminent).tint(Theme.brand)
-                    Button("See disk map") { nav.page = .diskSpace }
-                        .glassButtonStyle()
+                    Button { nav.page = .cleanup } label: {
+                        Label(board.scanned ? "Review cleanup" : "Scan for cleanup", systemImage: Icon.clean)
+                            .fontWeight(.semibold)
+                    }
+                    .actionStyle(.primary)
+                    Button { nav.page = .diskSpace } label: { Label("See disk map", systemImage: Icon.diskMap) }
+                        .actionStyle(.secondary)
                 }
                 .controlSize(.large)
             }
@@ -107,6 +110,7 @@ struct SummaryHeroRow: View {
                 Text(volume.map { Format.bytes($0.available) } ?? "—")
                     .font(.system(size: 34, weight: .bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .rollingNumber(volume?.available ?? 0)
                 Text("free").foregroundStyle(Theme.inkSecondary)
             }
             if series.count >= 2 {
@@ -125,6 +129,7 @@ struct SummaryHeroRow: View {
         .tileSurface()
         .contentShape(Rectangle())
         .onTapGesture { nav.page = .diskSpace }
+        .glassHover()
     }
 
     private func footnote(_ days: Int) -> String {
@@ -143,26 +148,32 @@ struct SummaryHeroRow: View {
 struct LiquidOrb: View {
     let fraction: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Shown level; springs toward `fraction` so the water sloshes when it changes
+    /// (and fills from empty the first time the orb appears).
+    @State private var level: Double = 0
+    /// Extra wave height right after a change, decaying back to calm.
+    @State private var slosh: CGFloat = 0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
             let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            let level = min(max(fraction, 0.04), 0.98)
+            let shown = min(max(level, 0.04), 0.98)
             ZStack {
                 Circle().fill(Theme.brand.opacity(0.10))
                 // Back wave, lighter, out of phase.
-                Wave(level: level, phase: t * 1.1 + .pi, amplitude: 4)
+                Wave(level: shown, phase: t * 1.1 + .pi, amplitude: 4 + slosh * 0.6)
                     .fill(Theme.brand.opacity(0.45))
-                Wave(level: level, phase: t * 1.6, amplitude: 5)
+                Wave(level: shown, phase: t * 1.6, amplitude: 5 + slosh)
                     .fill(LinearGradient(colors: [Color(hex: 0x3fcf8e), Color(hex: 0x0f7a4b)],
                                          startPoint: .top, endPoint: .bottom))
-                bubbles(t: t, level: level)
+                bubbles(t: t, level: shown)
                 // Glass highlight.
                 Circle()
                     .fill(LinearGradient(colors: [.white.opacity(0.55), .clear], startPoint: .topLeading, endPoint: .center))
                     .scaleEffect(0.86).offset(x: -8, y: -10).blendMode(.screen)
                 VStack(spacing: 0) {
                     Text(Format.percent(fraction)).font(.system(size: 32, weight: .bold).monospacedDigit())
+                        .rollingNumber(Format.percent(fraction))
                     Text("used").font(.caption.weight(.medium)).opacity(0.85)
                 }
                 .foregroundStyle(.white)
@@ -172,9 +183,18 @@ struct LiquidOrb: View {
             .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1.5))
             .shadow(color: Theme.brand.opacity(0.3), radius: 12, y: 6)
         }
+        .onAppear { settle(to: fraction, slosh: 9) }
+        .onChange(of: fraction) { settle(to: $0, slosh: abs($0 - level) > 0.005 ? 12 : 0) }
         .accessibilityElement()
         .accessibilityLabel("Startup disk")
         .accessibilityValue("\(Format.percent(fraction)) used")
+    }
+
+    private func settle(to target: Double, slosh amount: CGFloat) {
+        guard !reduceMotion else { level = target; return }
+        withAnimation(.spring(response: 1.4, dampingFraction: 0.55)) { level = target }
+        slosh = amount
+        withAnimation(.easeOut(duration: 2.2)) { slosh = 0 }
     }
 
     private func bubbles(t: Double, level: Double) -> some View {
@@ -193,11 +213,17 @@ struct LiquidOrb: View {
     }
 }
 
-/// Water surface at `level` (0 empty … 1 full) as a sine wave.
+/// Water surface at `level` (0 empty … 1 full) as a sine wave. Animatable, so
+/// level and wave height interpolate when they change.
 private struct Wave: Shape {
     var level: Double
     var phase: Double
     var amplitude: CGFloat
+
+    var animatableData: AnimatablePair<Double, CGFloat> {
+        get { AnimatablePair(level, amplitude) }
+        set { level = newValue.first; amplitude = newValue.second }
+    }
 
     func path(in rect: CGRect) -> Path {
         var p = Path()
