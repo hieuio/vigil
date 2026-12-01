@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <!--
+    Standard drag-to-install background, drawn at 2x for a 640 x 400 pt window.
+    Icon centres (pt): Vigil.app (160, 190) · Applications (480, 190)
+    In pixels here:    (320, 380)           · (960, 380)
+    Finder draws the icon labels, so no text is baked in except one hint line.
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfbfd"/>
+      <stop offset="100%" stop-color="#eef0f3"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="800" fill="url(#bg)"/>
+
+  <!-- Arrow from app to Applications -->
+  <g fill="none" stroke="#b8bec7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 520 380 L 752 380"/>
+    <path d="M 724 352 L 756 380 L 724 408"/>
+  </g>
+
+  <!-- One-line hint, kept above the window's bottom edge -->
+  <text x="640" y="640" text-anchor="middle" fill="#8a9099"
+        font-family="SF Pro Text, -apple-system, Helvetica Neue, sans-serif"
+        font-size="26" font-weight="500">Drag Vigil to Applications to install</text>
+</svg>
