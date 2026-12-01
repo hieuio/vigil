@@ -59,7 +59,7 @@ struct PerformanceView: View {
     private var deviceList: some View {
         List(selection: $device) {
             Section("Compute") {
-                deviceRow(L("CPU"), hw.chip.isEmpty ? "CPU" : "\(hw.chip) · \(hw.logicalCores) logical CPUs",
+                deviceRow(L("CPU"), hw.chip.isEmpty ? "\(hw.logicalCores) CPUs" : "\(hw.chip) · \(hw.logicalCores) CPUs",
                           Format.percent(monitor.totalCPU), .cpu, monitor.cpuHistory, max: 1, tag: .cpu)
                 deviceRow(L("Memory"), "\(Format.bytes(monitor.memory.used)) / \(Format.bytes(monitor.memory.total))",
                           Format.percent(monitor.memory.fraction), .memory, monitor.memoryHistory, max: 1, tag: .memory)
@@ -77,6 +77,7 @@ struct PerformanceView: View {
                     deviceRow("Disk \(i)", d.model,
                               "R \(Format.rate(d.readPerSec))  W \(Format.rate(d.writePerSec))", .disk,
                               monitor.diskHistories[d.name] ?? History(capacity: 1),
+                              compactValue: Format.rate(d.readPerSec + d.writePerSec),
                               tag: .disk(d.name))
                 }
             }
@@ -100,16 +101,27 @@ struct PerformanceView: View {
         .accentColor(Theme.brand)
     }
 
+    /// `compactValue` replaces `value` when the full string doesn't fit the row
+    /// (e.g. combined disk throughput instead of separate read/write rates).
     private func deviceRow(_ title: String, _ subtitle: String, _ value: String?, _ metric: Theme.Metric,
-                           _ history: History<Double>, max: Double? = nil, tag: Device) -> some View {
+                           _ history: History<Double>, max: Double? = nil, compactValue: String? = nil,
+                           tag: Device) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(title).font(.callout.weight(.semibold)).lineLimit(1)
+                    Text(title).font(.callout.weight(.semibold)).lineLimit(1).layoutPriority(1)
                     Spacer(minLength: 4)
-                    if let value { Text(value).font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary).lineLimit(1) }
+                    if let value {
+                        ViewThatFits(in: .horizontal) {
+                            Text(value).lineLimit(1).fixedSize()
+                            if let compactValue { Text(compactValue).lineLimit(1).fixedSize() }
+                            Text(compactValue ?? value).lineLimit(1)
+                        }
+                        .font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
+                    }
                 }
-                Text(subtitle).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(Theme.inkSecondary)
+                    .lineLimit(1).truncationMode(.middle)
             }
             MiniSpark(values: Array(history.last(short)), maxValue: max, color: metric.color)
                 .frame(width: 54, height: 24)
@@ -212,9 +224,13 @@ struct PerformanceView: View {
     // MARK: CPU
 
     @ViewBuilder private var cpuDetail: some View {
-        let spec = [hw.chip, "\(hw.logicalCores) logical CPUs",
-                    hw.performanceCores.map { "\($0) performance + \(hw.efficiencyCores ?? 0) efficiency" }]
-            .compactMap { $0 }.joined(separator: " · ")
+        // Only show the P/E split when there are efficiency cores; "4 performance +
+        // 0 efficiency" (Intel, VMs) adds nothing and pushed the header into truncation.
+        let split = hw.performanceCores.flatMap { p in
+            (hw.efficiencyCores ?? 0) > 0 ? "\(p)P + \(hw.efficiencyCores ?? 0)E" : nil
+        }
+        let spec = [hw.chip, "\(hw.logicalCores) logical CPUs", split]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         header(L("CPU"), spec,
                stats: [("User", Format.percent1(monitor.userCPU)), ("System", Format.percent1(monitor.systemCPU))],
                headline: ("Utilization", Format.percent1(monitor.totalCPU)), metric: .cpu)
@@ -276,8 +292,8 @@ struct PerformanceView: View {
                         headline: (String, String)?, metric: Theme.Metric) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 22, weight: .bold))
-                Text(spec).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                Text(title).font(.system(size: 22, weight: .bold)).layoutPriority(1)
+                Text(spec).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
             }
             HStack(alignment: .lastTextBaseline, spacing: 28) {
                 ForEach(stats, id: \.0) { k, v in
@@ -398,6 +414,7 @@ struct UserSystemChart: View {
     var interval: Double
 
     @State private var hover: Int?
+    @State private var hoverY: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -419,14 +436,6 @@ struct UserSystemChart: View {
                 }
                 if let h = hover, user.indices.contains(h) {
                     RuleMark(x: .value("Sample", h)).foregroundStyle(Theme.baseline)
-                        .annotation(position: .top, alignment: .center) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("User \(Format.percent1(user[h]))")
-                                if system.indices.contains(h) { Text("System \(Format.percent1(system[h]))") }
-                            }
-                            .font(.caption.monospacedDigit())
-                            .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                        }
                 }
             }
             .chartXScale(domain: 0...max(user.count - 1, 1))
@@ -441,19 +450,47 @@ struct UserSystemChart: View {
             .chartLegend(.hidden)
             .chartOverlay { proxy in
                 GeometryReader { geo in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .onContinuousHover { phase in
-                            if case .active(let loc) = phase,
-                               let i: Int = proxy.value(atX: loc.x - geo[proxy.plotAreaFrame].origin.x) {
-                                hover = min(max(i, 0), max(user.count - 1, 0))
-                            } else { hover = nil }
+                    let plot = geo[proxy.plotAreaFrame]
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                if case .active(let loc) = phase,
+                                   let i: Int = proxy.value(atX: loc.x - plot.origin.x) {
+                                    hover = min(max(i, 0), max(user.count - 1, 0))
+                                    hoverY = loc.y
+                                } else { hover = nil }
+                            }
+                        // Drawn inside the plot, below the cursor, so it never covers the
+                        // legend row above the chart (an `.annotation(position: .top)` did).
+                        if let h = hover, user.indices.contains(h), let x = proxy.position(forX: h) {
+                            tooltip(h)
+                                .fixedSize()
+                                .position(x: min(max(plot.minX + x, plot.minX + Self.tipSize.width / 2),
+                                                 plot.maxX - Self.tipSize.width / 2),
+                                          y: min(max(hoverY + 14 + Self.tipSize.height / 2,
+                                                     plot.minY + Self.tipSize.height / 2),
+                                                 plot.maxY - Self.tipSize.height / 2))
+                                .allowsHitTesting(false)
                         }
+                    }
                 }
             }
         }
         .accessibilityElement()
         .accessibilityLabel("CPU history, user and system")
         .accessibilityValue("User \(Format.percent1(user.last ?? 0)), system \(Format.percent1(system.last ?? 0))")
+    }
+
+    /// Approximate tooltip footprint, used to keep it inside the plot area.
+    private static let tipSize = CGSize(width: 120, height: 44)
+
+    private func tooltip(_ h: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("User \(Format.percent1(user[h]))")
+            if system.indices.contains(h) { Text("System \(Format.percent1(system[h]))") }
+        }
+        .font(.caption.monospacedDigit())
+        .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func legend(_ t: String, _ c: Color) -> some View {

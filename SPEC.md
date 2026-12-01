@@ -79,7 +79,7 @@ Reference product: Tidix (tidix.app), v1.5.0 (Nov 7, 2026). This spec describes 
 - Units preference.
 - Appearance: Light / Dark / System, custom accent colour.
 - Language: English, Spanish, French, German, switchable without restart.
-- Permissions page: status of Bluetooth, Location (needed to read Wi-Fi network name), Full Disk Access, with a button to request each or open System Settings.
+- Permissions page: status of Bluetooth and Full Disk Access, with a button to request each or open System Settings.
 - Privileged helper toggle.
 
 ## 5. Licensing and updates

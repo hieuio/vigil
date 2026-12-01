@@ -246,7 +246,6 @@ private struct PermissionsSettings: View {
                 why: "Complete Disk space and Cleanup results, and other apps' storage.",
                 pane: "Privacy_AllFiles")
             row("Bluetooth", granted: nil, why: "List, connect and scan for devices.", pane: "Privacy_Bluetooth")
-            row("Location", granted: nil, why: "macOS requires it to read the Wi‑Fi network name.", pane: "Privacy_LocationServices")
             Button("Check Again") { fullDisk = Self.hasFullDiskAccess() }
         }
         .formStyle(.grouped)

@@ -37,7 +37,5 @@
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Vigil lists your Bluetooth devices with their signal and battery, and scans for nearby devices when you ask.</string>
-    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>macOS requires Location access to show the name of the Wi-Fi network you're on.</string>
 </dict>
 </plist>
