@@ -89,6 +89,7 @@ struct ContentView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var loc = Localizer.shared
     @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject private var aiChat = AIChat.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Fixed sidebar width — NavigationSplitView's min column width is not
@@ -116,15 +117,35 @@ struct ContentView: View {
                         .hideToolbarTitle()   // the page draws its own large title
                         .toolbar {
                             ToolbarItem(placement: .primaryAction) { QuickSearchField() }
+                            ToolbarItem(placement: .primaryAction) {
+                                if prefs.aiEnabled {
+                                    Button { aiChat.toggle() } label: {
+                                        Label("Ask AI", systemImage: aiChat.isOpen ? "sidebar.right" : Icon.ai)
+                                    }
+                                    .help(aiChat.isOpen ? "Hide AI chat (⌘J)" : "Chat with AI about this page (⌘J)")
+                                }
+                            }
                         }
                         .glassToolbar()
                         .disabled(!license.isUnlocked && nav.page != .summary)
                         .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottomTrailing) { FloatingAskAIButton(page: nav.page).padding(18) }
+                .overlay(alignment: .bottomTrailing) {
+                    if !aiChat.isOpen { FloatingAskAIButton(page: nav.page).padding(18).transition(.scale.combined(with: .opacity)) }
+                }
+
+                // Ask AI as a chat panel on the right. ⌘J toggles it.
+                if aiChat.isOpen && prefs.aiEnabled {
+                    AIChatPanel(page: nav.page)
+                        .frame(width: 360)
+                        .frame(maxHeight: .infinity)
+                        .padding(.trailing, Theme.shellInset)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
             .padding([.leading, .top, .bottom], Theme.shellInset)
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: aiChat.isOpen)
 
             WindowStatusBar()
         }
@@ -271,6 +292,7 @@ struct ContentView: View {
     private var shortcuts: some View {
         Group {
             Button("") { nav.showQuickSearch = true }.keyboardShortcut("k", modifiers: .command)
+            Button("") { if prefs.aiEnabled { aiChat.toggle() } }.keyboardShortcut("j", modifiers: .command)
             Button("") { nav.showQuickSearch = true }.keyboardShortcut("f", modifiers: .command)
             Button("") { prefs.move(nav.page, by: -1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
             Button("") { prefs.move(nav.page, by: 1) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])

@@ -42,7 +42,7 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var busy = false
 
-    private let keychainService = "com.example.vigil.license"
+    private let keychainService = "com.hieu4km.vigil.license"
     private let defaults = UserDefaults.standard
 
     init() {

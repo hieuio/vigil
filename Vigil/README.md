@@ -32,7 +32,7 @@ Or open `Package.swift` in Xcode and run the `Vigil` scheme.
 
 | What | Where |
 |---|---|
-| Bundle ID `com.example.vigil` | `Info.plist`, `Resources/com.example.vigil.helper.plist`, `Sources/VigilShared/HelperProtocol.swift` |
+| Bundle ID `com.hieu4km.vigil` | `Info.plist`, `Resources/com.hieu4km.vigil.helper.plist`, `Sources/VigilShared/HelperProtocol.swift` |
 | Your Team ID (helper only accepts your signed app) | `HelperConstants.clientRequirement` |
 | Update feed URL and public key | `Sources/Vigil/Services/UpdateChecker.swift` |
 | License server URL and public key | `Sources/Vigil/Services/LicenseManager.swift` |

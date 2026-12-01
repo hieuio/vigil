@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.example.vigil</string>
+    <string>com.hieu4km.vigil</string>
     <key>CFBundleName</key>
     <string>Vigil</string>
     <key>CFBundleDisplayName</key>

@@ -3,10 +3,10 @@
 #
 #   scripts/bundle.sh                       # ad-hoc signed, for local testing
 #   SIGN_ID="Developer ID Application: You (TEAMID)" scripts/bundle.sh
-#   SIGN_ID=... NOTARY_PROFILE=vigil scripts/bundle.sh   # also notarize + staple
+#   SIGN_ID="Developer ID Application: Hieu Nguyen (6D7CNSVVNP)" NOTARY_PROFILE=TidyMac-Notary scripts/bundle.sh
+#   sh scripts/make-dmg.sh build/Vigil.dmg   # same env signs + notarizes the DMG
 #
-# NOTARY_PROFILE is a keychain profile created once with:
-#   xcrun notarytool store-credentials vigil --apple-id you@example.com --team-id TEAMID
+# NOTARY_PROFILE is a Keychain profile from: xcrun notarytool store-credentials <name> ...
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,8 +20,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchDaemons" "$APP/Contents/Resources"
 cp "$BIN/Vigil" "$APP/Contents/MacOS/Vigil"
 cp "$BIN/VigilHelper" "$APP/Contents/MacOS/VigilHelper"
+chmod 755 "$APP/Contents/MacOS/Vigil" "$APP/Contents/MacOS/VigilHelper"
 cp Info.plist "$APP/Contents/Info.plist"
-cp Resources/com.example.vigil.helper.plist "$APP/Contents/Library/LaunchDaemons/"
+cp Resources/com.hieu4km.vigil.helper.plist "$APP/Contents/Library/LaunchDaemons/"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/" || true
 
 # Liquid Glass icon for macOS 26+ (needs Xcode 26). Older macOS keeps using AppIcon.icns.
@@ -34,7 +35,7 @@ fi
 
 # Helper first, then the app (inside-out signing). Hardened runtime is required for notarization.
 codesign --force --options runtime --timestamp -s "$SIGN_ID" \
-    -i com.example.vigil.helper "$APP/Contents/MacOS/VigilHelper"
+    -i com.hieu4km.vigil.helper "$APP/Contents/MacOS/VigilHelper"
 codesign --force --options runtime --timestamp -s "$SIGN_ID" \
     --entitlements Resources/Vigil.entitlements "$APP"
 codesign --verify --deep --strict "$APP"

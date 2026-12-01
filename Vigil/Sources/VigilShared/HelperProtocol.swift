@@ -15,11 +15,11 @@ import Foundation
 }
 
 public enum HelperConstants {
-    public static let machService = "com.example.vigil.helper"
-    public static let daemonPlist = "com.example.vigil.helper.plist"
+    public static let machService = "com.hieu4km.vigil.helper"
+    public static let daemonPlist = "com.hieu4km.vigil.helper.plist"
     public static let version = "1"
     /// Code-signing requirement the helper enforces on incoming connections.
     /// Replace TEAMID with your Developer ID team identifier.
     public static let clientRequirement =
-        "identifier \"com.example.vigil\" and anchor apple generic and certificate leaf[subject.OU] = \"TEAMID\""
+        "identifier \"com.hieu4km.vigil\" and anchor apple generic and certificate leaf[subject.OU] = \"6D7CNSVVNP\""
 }

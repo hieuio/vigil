@@ -4,7 +4,6 @@ import SwiftUI
 struct SidebarAskAICard: View {
     let page: Page
     @ObservedObject private var prefs = Preferences.shared
-    @State private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -19,14 +18,10 @@ struct SidebarAskAICard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if prefs.aiEnabled {
-                Button { open = true } label: { Label("Ask AI…", systemImage: Icon.ai) }
+                Button { AIChat.shared.open() } label: { Label("Ask AI…", systemImage: Icon.ai) }
                     .actionStyle(.primary)
                     .controlSize(.small)
-                    .keyboardShortcut("j", modifiers: .command)
-                    .help("Ask \(prefs.aiAgentKind.title) for recommendations about this page (⌘J)")
-                    .popover(isPresented: $open, arrowEdge: .trailing) {
-                        AskAIPanel(page: page)
-                    }
+                    .help("Open the AI chat (⌘J)")
             } else {
                 Text("Enable AI in Settings.")
                     .font(.caption2)
@@ -41,17 +36,16 @@ struct SidebarAskAICard: View {
 }
 
 /// Round glass ✨ button pinned to the bottom-right of every page, as in the
-/// redesign. ⌘J stays on the sidebar card so the shortcut is registered once.
+/// redesign. Opens the AI chat panel; ⌘J (registered in ContentView) does the same.
 struct FloatingAskAIButton: View {
     let page: Page
     @ObservedObject private var prefs = Preferences.shared
-    @State private var open = false
     @State private var hovering = false
 
     var body: some View {
         // Cleanup and Agents keep their Clean button in that corner.
         if prefs.aiEnabled, page != .cleanup, page != .agents {
-            Button { open = true } label: {
+            Button { AIChat.shared.open() } label: {
                 Image(systemName: Icon.ai)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.brand)
@@ -65,9 +59,8 @@ struct FloatingAskAIButton: View {
             .scaleEffect(hovering ? 1.06 : 1)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = $0 }
-            .help("Ask \(prefs.aiAgentKind.title) about \(page.title) (⌘J)")
             .accessibilityLabel("Ask AI about \(page.title)")
-            .popover(isPresented: $open, arrowEdge: .top) { AskAIPanel(page: page) }
+            .help("Chat with AI about \(page.title) (⌘J)")
         }
     }
 }

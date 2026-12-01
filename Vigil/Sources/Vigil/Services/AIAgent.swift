@@ -158,12 +158,16 @@ final class AIAssistant: ObservableObject {
         return url
     }()
 
-    func prompt(page: Page, snapshot: String, question: String) -> String {
+    /// Earlier turns in this chat, oldest first, so follow-ups like "what about the second one?" work.
+    /// The CLIs are one-shot, so the conversation is replayed in each prompt (capped to stay short).
+    func prompt(page: Page, snapshot: String, question: String, history: [(user: String, assistant: String)] = []) -> String {
+        let past = history.suffix(6).map { "User: \($0.user)\nYou: \(String($0.assistant.prefix(1500)))" }.joined(separator: "\n\n")
         let ask = question.trimmingCharacters(in: .whitespacesAndNewlines)
         return """
         You are a macOS performance and maintenance advisor built into Vigil, a system monitor.
         Below is a snapshot of Vigil's \(page.title) screen, taken \(Date().formatted(date: .abbreviated, time: .standard)).
 
+        \(past.isEmpty ? "" : "--- EARLIER IN THIS CHAT ---\n\(past)\n--- END EARLIER ---\n")
         \(ask.isEmpty ? "Give the 3 to 5 most useful recommendations for this Mac based on this screen." : "The user asks: \(ask)")
 
         Rules:
@@ -172,7 +176,7 @@ final class AIAssistant: ObservableObject {
         - Put the most impactful item first. If things look healthy, say so plainly instead of inventing problems.
         - Never suggest deleting system files or turning off security features. Flag anything risky.
         - You are advising only: don't run commands, open files or change anything.
-        - Under 250 words, Markdown with short bullets.
+        - Under 250 words, Markdown with short bullets. For a quick follow-up, answer in a few sentences.
 
         --- SNAPSHOT ---
         \(snapshot)
@@ -180,11 +184,11 @@ final class AIAssistant: ObservableObject {
         """
     }
 
-    func ask(page: Page, question: String) {
+    func ask(page: Page, question: String, history: [(user: String, assistant: String)] = []) {
         let prefs = Preferences.shared
         var snapshot = AIContextBoard.shared.snapshot(for: page) ?? "No data on this page yet."
         if prefs.aiRedact { snapshot = Self.redact(snapshot) }
-        let text = prompt(page: page, snapshot: snapshot, question: question)
+        let text = prompt(page: page, snapshot: snapshot, question: question, history: history)
         lastPrompt = text
         answer = ""
         state = .running

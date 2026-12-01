@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.example.vigil.helper</string>
+    <string>com.hieu4km.vigil.helper</string>
     <key>BundleProgram</key>
     <string>Contents/MacOS/VigilHelper</string>
     <key>MachServices</key>
     <dict>
-        <key>com.example.vigil.helper</key>
+        <key>com.hieu4km.vigil.helper</key>
         <true/>
     </dict>
     <key>AssociatedBundleIdentifiers</key>
     <array>
-        <string>com.example.vigil</string>
+        <string>com.hieu4km.vigil</string>
     </array>
 </dict>
 </plist>
