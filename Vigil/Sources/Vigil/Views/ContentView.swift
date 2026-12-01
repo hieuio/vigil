@@ -13,10 +13,72 @@ extension EnvironmentValues {
     }
 }
 
-/// Lets the sidebar show Cleanup result counts without observing CleanupView state.
+/// Latest Cleanup results, shared with the sidebar badge and the Summary hero
+/// without either of them observing CleanupView state.
 final class CleanupBoard: ObservableObject {
     static let shared = CleanupBoard()
     @Published var itemCount = 0
+    @Published private(set) var totalBytes: Int64 = 0
+    /// What Cleanup preselects: Safe-level items outside the Review tab.
+    @Published private(set) var safeBytes: Int64 = 0
+    /// Categories ordered by size, largest first.
+    @Published private(set) var topCategories: [CleanupItem.Category] = []
+    @Published private(set) var biggest: CleanupItem?
+    @Published private(set) var scanned = false
+    @Published private(set) var scanning = false
+
+    func update(with items: [CleanupItem]) {
+        itemCount = items.count
+        totalBytes = items.reduce(Int64(0)) { $0 + $1.size }
+        safeBytes = items.filter { $0.category.level == .safe && !$0.category.reviewOnly }.reduce(Int64(0)) { $0 + $1.size }
+        var byCategory: [CleanupItem.Category: Int64] = [:]
+        for i in items { byCategory[i.category, default: 0] += i.size }
+        topCategories = byCategory.sorted { $0.value > $1.value }.map(\.key)
+        biggest = items.max { $0.size < $1.size }
+        scanned = true
+    }
+
+    /// Read-only scan for Summary. Waits for the app catalog: without it every
+    /// app's support folder would look like a leftover and inflate the numbers.
+    func scanIfNeeded(keepList: Set<String>, installedBundleIDs: Set<String>) {
+        guard !scanned, !scanning, !installedBundleIDs.isEmpty else { return }
+        scanning = true
+        DispatchQueue.global(qos: .utility).async {
+            let found = CleanupScanner.scan(keepList: keepList, installedBundleIDs: installedBundleIDs) { _ in }
+            DispatchQueue.main.async {
+                self.scanning = false
+                self.update(with: found)
+            }
+        }
+    }
+}
+
+/// Free space on the startup disk, one reading per local day, kept for 31 days.
+/// Lives in UserDefaults (31 numbers) rather than the history database's schema.
+final class FreeSpaceLog: ObservableObject {
+    static let shared = FreeSpaceLog()
+    private static let key = "freeSpaceByDay"
+    @Published private(set) var byDay: [Int: Int64] = [:]
+    private var lastWrite = Date.distantPast
+
+    init() {
+        let saved = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: NSNumber] ?? [:]
+        byDay = Dictionary(uniqueKeysWithValues: saved.compactMap { k, v in Int(k).map { ($0, v.int64Value) } })
+    }
+
+    /// Called often; writes at most every 10 minutes.
+    func record(_ available: Int64) {
+        let today = HistoryStore.currentDay()
+        guard byDay[today] == nil || Date().timeIntervalSince(lastWrite) > 600 else { return }
+        lastWrite = Date()
+        byDay[today] = available
+        byDay = byDay.filter { $0.key > today - 31 }
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: byDay.map { (String($0.key), NSNumber(value: $0.value)) }),
+                                  forKey: Self.key)
+    }
+
+    /// Oldest first.
+    var series: [Int64] { byDay.sorted { $0.key < $1.key }.map(\.value) }
 }
 
 struct ContentView: View {
@@ -34,14 +96,11 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            HStack(spacing: Theme.shellInset) {
                 sidebar
                     .frame(width: Self.sidebarWidth)
                     .frame(maxHeight: .infinity)
-                    .background(Theme.tile)
-                    .overlay(alignment: .trailing) {
-                        Rectangle().fill(Theme.tileBorder).frame(width: 1)
-                    }
+                    .panelSurface()
 
                 NavigationStack {
                     page(nav.page)
@@ -54,10 +113,13 @@ struct ContentView: View {
                         .overlay { if !license.isUnlocked && nav.page != .summary { LicenseWall() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) { FloatingAskAIButton(page: nav.page).padding(18) }
             }
+            .padding([.leading, .top, .bottom], Theme.shellInset)
 
             WindowStatusBar()
         }
+        .background(Theme.backdrop.ignoresSafeArea())
         .sheet(item: $nav.detailApp) { app in AppDetailView(app: app) }
         .sheet(isPresented: $nav.showQuickSearch) { QuickSearchView() }
         .onAppear {
@@ -75,38 +137,24 @@ struct ContentView: View {
 
     private var sidebar: some View {
         List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
-            // Brand row, then pages in the user's order (Settings › Sidebar).
-            HStack(spacing: 8) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.title3).foregroundStyle(Theme.brand)
-                Text("Vigil").font(.headline)
-            }
-            .padding(.vertical, 6)
-            .notSelectable()
+            brandRow
+                .padding(.vertical, 4)
+                .listRowBackground(Color.clear)
+                .notSelectable()
 
-            ForEach(prefs.visiblePages) { p in
-                HStack(spacing: 8) {
-                    Label {
-                        Text(p.title)
-                            .lineLimit(1)
-                            .layoutPriority(1)
-                    } icon: {
-                        Image(systemName: p.icon).foregroundStyle(nav.page == p ? Theme.brand : Theme.sidebarColor(p))
+            // Pages in the user's order (Settings › Sidebar), grouped like the prototype.
+            ForEach(PageSection.allCases) { section in
+                let pages = prefs.visiblePages.filter { $0.section == section }
+                if !pages.isEmpty {
+                    Section {
+                        ForEach(pages) { p in sidebarRow(p) }
+                            .onMove { from, to in move(in: section, from: from, to: to) }
+                    } header: {
+                        Text(section.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.inkMuted)
                     }
-                    Spacer(minLength: 4)
-                    SidebarCountBadge(page: p)
                 }
-                .listRowBackground(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(nav.page == p ? Theme.brand.opacity(0.14) : Color.clear)
-                        .padding(.horizontal, 6)
-                )
-                .tag(p)
-            }
-            .onMove { from, to in
-                var visible = prefs.visiblePages
-                visible.move(fromOffsets: from, toOffset: to)
-                prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
             }
         }
         .listStyle(.sidebar)
@@ -120,13 +168,10 @@ struct ContentView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
+            VStack(spacing: 8) {
                 SidebarAskAICard(page: nav.page)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
                 SidebarTopConsumer()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                SidebarDiskCard()
                 licenseBadge
                 Button(action: openSettings) {
                     Label(L("Settings"), systemImage: "gearshape")
@@ -135,13 +180,57 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.inkSecondary)
-                .padding(.horizontal, 18).padding(.vertical, 12)
+                .padding(.horizontal, 6).padding(.top, 2)
             }
-            .background(Theme.tile.opacity(0.98))
-            .overlay(alignment: .top) {
-                Rectangle().fill(Theme.tileBorder).frame(height: 1)
+            .padding(.horizontal, 12)
+            .padding(.top, 8).padding(.bottom, 12)
+        }
+    }
+
+    private var brandRow: some View {
+        HStack(spacing: 10) {
+            VigilMark(size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Vigil").font(.headline)
+                if !HardwareInfo.current.chip.isEmpty {
+                    Text(HardwareInfo.current.chip)
+                        .font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                }
             }
         }
+    }
+
+    private func sidebarRow(_ p: Page) -> some View {
+        let selected = nav.page == p
+        return HStack(spacing: 10) {
+            Image(systemName: p.icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Theme.sidebarColor(p).gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            Text(p.title)
+                .fontWeight(selected ? .semibold : .regular)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            SidebarCountBadge(page: p, selected: selected)
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(selected ? Theme.brand.opacity(0.14) : Color.clear)
+                .padding(.horizontal, 6)
+        )
+        .tag(p)
+    }
+
+    /// Reorders within one sidebar group, keeping the other group's order and any hidden pages.
+    private func move(in section: PageSection, from: IndexSet, to: Int) {
+        var group = prefs.visiblePages.filter { $0.section == section }
+        group.move(fromOffsets: from, toOffset: to)
+        var reordered = group.makeIterator()
+        let visible = prefs.visiblePages.map { $0.section == section ? (reordered.next() ?? $0) : $0 }
+        prefs.pageOrder = visible + prefs.pageOrder.filter { !visible.contains($0) }
     }
 
     @ViewBuilder private func page(_ p: Page) -> some View {
@@ -285,6 +374,7 @@ struct SidebarTopConsumer: View {
 /// Per-page trailing count. Each badge observes only what it needs.
 struct SidebarCountBadge: View {
     let page: Page
+    var selected = false
     @EnvironmentObject private var monitor: SystemMonitor
     @ObservedObject private var catalog = AppCatalog.shared
     @ObservedObject private var bt = BluetoothManager.shared
@@ -292,23 +382,27 @@ struct SidebarCountBadge: View {
     @ObservedObject private var agents = AgentStore.shared
 
     var body: some View {
-        if let n = count {
-            Text("\(n)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(Theme.inkSecondary)
+        if let text = label {
+            Text(text)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(selected ? Theme.brand : Theme.inkMuted)
+                .lineLimit(1)
         }
     }
 
-    private var count: Int? {
+    private var label: String? {
         switch page {
         case .summary: return nil
-        case .performance: return performanceDeviceCount
-        case .processes: return monitor.processes.isEmpty ? nil : monitor.processes.count
-        case .apps: return catalog.apps.isEmpty ? nil : catalog.apps.count
-        case .bluetooth: return bt.paired.count
-        case .cleanup: return cleanup.itemCount > 0 ? cleanup.itemCount : nil
-        case .agents: return agents.items.isEmpty ? nil : agents.items.count
-        case .diskSpace: return monitor.volumes.isEmpty ? nil : monitor.volumes.count
+        case .performance: return "\(performanceDeviceCount)"
+        case .processes: return monitor.processes.isEmpty ? nil : "\(monitor.processes.count)"
+        case .apps: return catalog.apps.isEmpty ? nil : "\(catalog.apps.count)"
+        case .bluetooth: return "\(bt.paired.count)"
+        case .cleanup: return cleanup.itemCount > 0 ? "\(cleanup.itemCount)" : nil
+        case .agents:
+            // Size, not count: one project's chat log can be hundreds of GB.
+            let total = agents.items.reduce(Int64(0)) { $0 + $1.size }
+            return total > 0 ? Format.bytes(total) : nil
+        case .diskSpace: return monitor.volumes.isEmpty ? nil : "\(monitor.volumes.count)"
         }
     }
 
@@ -321,6 +415,86 @@ struct SidebarCountBadge: View {
         n += 2 // Power, Thermals
         if monitor.battery != nil { n += 1 }
         return n
+    }
+}
+
+/// The green Vigil logo tile used in the sidebar and the menu bar panel.
+struct VigilMark: View {
+    var size: CGFloat = 34
+
+    var body: some View {
+        Image(systemName: "eye.fill")
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(
+                LinearGradient(colors: [Color(hex: 0x33b679), Color(hex: 0x127a4c)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
+            .shadow(color: Color(hex: 0x127a4c).opacity(0.35), radius: size * 0.12, y: size * 0.06)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Sidebar groups, in display order.
+enum PageSection: String, CaseIterable, Identifiable {
+    case monitor, space
+    var id: String { rawValue }
+    var title: String { self == .monitor ? L("Monitor") : L("Space") }
+}
+
+extension Page {
+    var section: PageSection {
+        switch self {
+        case .summary, .performance, .processes, .apps, .bluetooth: return .monitor
+        case .cleanup, .agents, .diskSpace: return .space
+        }
+    }
+}
+
+/// Free space on the startup disk, pinned to the bottom of the sidebar. Opens Disk space.
+struct SidebarDiskCard: View {
+    @EnvironmentObject private var monitor: SystemMonitor
+    @ObservedObject private var nav = Navigator.shared
+
+    var body: some View {
+        if let v = volume {
+            let status = Theme.Status.forLoad(v.fraction)
+            Button { nav.page = .diskSpace } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 4) {
+                        Text(v.name).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Text("\(Format.bytes(v.available)) free").monospacedDigit().lineLimit(1).fixedSize()
+                    }
+                    .font(.caption.weight(.semibold))
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.08))
+                            Capsule().fill(status == .good ? Theme.brand : status.color)
+                                .frame(width: max(6, geo.size.width * v.fraction))
+                        }
+                    }
+                    .frame(height: 6)
+                    Text("\(Format.bytes(v.used)) of \(Format.bytes(v.total)) used")
+                        .font(.caption2).foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .tileSurface()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open Disk space")
+            .accessibilityLabel("\(v.name) free space")
+            .accessibilityValue("\(Format.bytes(v.available)) free of \(Format.bytes(v.total))")
+            .onAppear { FreeSpaceLog.shared.record(v.available) }
+            .onChange(of: v.available) { FreeSpaceLog.shared.record($0) }
+        }
+    }
+
+    private var volume: VolumeInfo? {
+        monitor.volumes.first { $0.url.path == "/" } ?? monitor.volumes.first
     }
 }
 

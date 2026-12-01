@@ -25,8 +25,9 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Vigil").font(.headline).foregroundStyle(Theme.brand)
+            HStack(spacing: 8) {
+                VigilMark(size: 24)
+                Text("Vigil").font(.headline)
                 Spacer()
                 LivePill(text: "\(monitor.processes.count) processes")
             }
@@ -58,8 +59,10 @@ struct MenuBarPanel: View {
                     .font(.callout)
                 }
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tileSurface()
 
-            Divider()
             HStack {
                 Button("Open Vigil") { open(nil) }.keyboardShortcut(.defaultAction)
                 Button("Quick Search") { open { Navigator.shared.showQuickSearch = true } }
@@ -71,6 +74,7 @@ struct MenuBarPanel: View {
         }
         .padding(14)
         .frame(width: 320)
+        .background(Theme.backdrop)
         .onAppear { monitor.wantsProcesses = true }
         // Main window sidebar top-consumer keeps processes live; don't clear on panel close.
     }

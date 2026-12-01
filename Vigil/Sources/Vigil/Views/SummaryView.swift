@@ -22,6 +22,8 @@ struct SummaryView: View {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(title: L("Summary"), subtitle: machineLine)
 
+                SummaryHeroRow()
+
                 LazyVGrid(columns: kpiColumns, spacing: Theme.gap) {
                     cpuKPI
                     memoryKPI

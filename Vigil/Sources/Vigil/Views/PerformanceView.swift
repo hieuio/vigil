@@ -26,7 +26,11 @@ struct PerformanceView: View {
                 .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
 
             HSplitView {
-                deviceList.frame(minWidth: 250, idealWidth: 280, maxWidth: 320)
+                deviceList
+                    .tileSurface()
+                    .padding(.leading, 24).padding(.trailing, 8).padding(.bottom, 16)
+                    .frame(minWidth: 270, idealWidth: 300, maxWidth: 340)
+                // Its own ScrollView, so the detail column scrolls independently (PERF-1).
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.gap) { detail }
                         .padding(24)
@@ -98,6 +102,7 @@ struct PerformanceView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .accentColor(Theme.brand)
     }
 

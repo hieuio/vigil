@@ -8,14 +8,28 @@ enum Theme {
 
     static let gap: CGFloat = 16          // bento gutter
     static let tilePadding: CGFloat = 16
-    static let radius: CGFloat = 12       // content tiles; windows own their own radius
+    static let radius: CGFloat = 16       // content tiles; windows own their own radius
+    static let panelRadius: CGFloat = 18  // the floating sidebar panel
+    static let shellInset: CGFloat = 10   // gap between window edge, sidebar and content
     static let heroFigure: CGFloat = 52   // exactly one per view
 
     // MARK: Surfaces & ink
 
     static let canvas = dynamic(light: 0xf4f4f2, dark: 0x0b0b0c)
-    static let tile = dynamic(light: 0xfcfcfb, dark: 0x171718)
+    /// Frosted white over the window backdrop in light mode; near-opaque in dark
+    /// so charts keep their contrast.
+    static let tile = dynamic(light: 0xffffff, dark: 0x171718, lightAlpha: 0.78, darkAlpha: 0.92)
     static let tileBorder = Color.primary.opacity(0.08)
+    /// Inner top highlight that gives tiles their glass edge (light mode only).
+    static let tileHighlight = dynamic(light: 0xffffff, dark: 0xffffff, lightAlpha: 0.75, darkAlpha: 0.04)
+
+    /// Window backdrop: mint → grey → lavender, matching the prototype. Dark mode
+    /// keeps the same hues at very low lightness.
+    static let backdrop = LinearGradient(
+        colors: [dynamic(light: 0xe9f6ef, dark: 0x0d1411),
+                 dynamic(light: 0xf3f4f7, dark: 0x0e0f11),
+                 dynamic(light: 0xeeeaf8, dark: 0x110f17)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
     static let gridline = dynamic(light: 0xe1e0d9, dark: 0x2c2c2a)
     static let baseline = dynamic(light: 0xc3c2b7, dark: 0x383835)
     static let inkSecondary = dynamic(light: 0x52514e, dark: 0xc3c2b7)
@@ -118,10 +132,11 @@ enum Theme {
         }
     }
 
-    fileprivate static func dynamic(light: UInt32, dark: UInt32) -> Color {
+    fileprivate static func dynamic(light: UInt32, dark: UInt32,
+                                    lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(hex: isDark ? dark : light)
+            return NSColor(hex: isDark ? dark : light).withAlphaComponent(isDark ? darkAlpha : lightAlpha)
         })
     }
 }
@@ -166,12 +181,23 @@ extension View {
         #endif
     }
 
-    /// Solid content tile: opaque surface + hairline ring.
+    /// Content tile: frosted surface, glass edge highlight, hairline ring and a soft lift.
     func tileSurface() -> some View {
-        self
-            .background(Theme.tile, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                .strokeBorder(Theme.tileBorder, lineWidth: 1))
+        let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+        return self
+            .background(Theme.tile, in: shape)
+            .overlay(shape.strokeBorder(Theme.tileHighlight, lineWidth: 1).padding(0.5))
+            .overlay(shape.strokeBorder(Theme.tileBorder, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    /// The floating sidebar panel: Liquid Glass on macOS 26+, material earlier.
+    func panelSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous)
+        return self
+            .floatingGlass(in: shape)
+            .overlay(shape.strokeBorder(Theme.tileHighlight, lineWidth: 1))
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 2)
     }
 }
 

@@ -480,10 +480,7 @@ struct WindowStatusBar: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 26)
-        .background(Theme.tile)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.tileBorder).frame(height: 1)
-        }
+        // Sits on the window backdrop; no opaque strip or divider in the glass shell.
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status")
         .accessibilityValue("CPU \(Format.percent(monitor.totalCPU)), memory \(Format.percent(monitor.memory.fraction)), \(monitor.processes.count) processes")

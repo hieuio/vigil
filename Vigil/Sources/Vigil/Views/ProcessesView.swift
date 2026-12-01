@@ -75,10 +75,14 @@ struct ProcessesView: View {
                            selection: $filter)
                 Button { tree.toggle() } label: {
                     Label("Process tree", systemImage: "list.bullet.indent")
-                        .foregroundStyle(tree ? Theme.brand : Theme.inkSecondary)
+                        .font(.callout.weight(tree ? .semibold : .regular))
+                        .foregroundStyle(tree ? Color.black : Theme.inkSecondary)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Capsule().fill(tree ? Color.white : Color.primary.opacity(0.07)))
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 8)
+                .help(tree ? "Show a flat list" : "Show each process under the one that started it")
                 Menu(owner) {
                     ForEach(owners, id: \.self) { o in Button(o) { owner = o } }
                 }

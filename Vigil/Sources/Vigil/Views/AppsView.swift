@@ -22,7 +22,10 @@ struct AppsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             PageHeader(title: L("Apps"), subtitle: subtitle)
-            UnderlineTabs(items: Tab.allCases.map { ($0, L($0.rawValue)) }, selection: $tab)
+            ChipPicker(items: Tab.allCases.map { ($0, L($0.rawValue)) },
+                       counts: [.installed: catalog.apps.count, .startup: catalog.startupItems.count],
+                       selection: $tab)
+                .fixedSize()
             HStack(spacing: 10) {
                 FilterField(prompt: tab == .installed ? L("Filter apps") : "Filter startup items", text: $search)
                 Button { catalog.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -33,10 +36,17 @@ struct AppsView: View {
                 Spacer()
             }
 
-            switch tab {
-            case .installed: installed.tileSurface()
-            case .startup: StartupItemsList(search: search).tileSurface()
+            // Tables keep their own opaque background unless it's hidden; clip so the
+            // header and rows follow the tile's rounded corners.
+            Group {
+                switch tab {
+                case .installed: installed
+                case .startup: StartupItemsList(search: search)
+                }
             }
+            .scrollContentBackground(.hidden)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .tileSurface()
         }
         .padding(24)
         .onAppear { catalog.loadIfNeeded() }

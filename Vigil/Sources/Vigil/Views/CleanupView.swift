@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+/// Cleanup, as in the glass redesign: a "Selected to clean" summary, the item
+/// list beside a detail pane that explains the focused item, and a floating
+/// Clean bar. Only Safe items are preselected.
 struct CleanupView: View {
     @ObservedObject private var engine = CleanupEngine.shared
     @ObservedObject private var catalog = AppCatalog.shared
@@ -8,6 +11,7 @@ struct CleanupView: View {
     @State private var tab: Tab = .clean
     @State private var items: [CleanupItem] = []
     @State private var selected = Set<URL>()
+    @State private var focused: URL?
     @State private var scanning = false
     @State private var scanStep = ""
     @State private var permanent = false
@@ -23,35 +27,33 @@ struct CleanupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            PageHeader(title: L("Cleanup"),
-                       subtitle: items.isEmpty
-                       ? "Scan for caches, leftovers and reclaimable space"
-                       : "\(items.count) items · \(Format.bytes(items.reduce(0) { $0 + $1.size }))") {
+            PageHeader(title: L("Cleanup"), subtitle: subtitle) {
                 HStack(spacing: 8) {
                     if scanning {
                         ProgressView().controlSize(.small)
                         Text(scanStep).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1)
                     }
-                    Button(L("Scan"), action: scan).disabled(scanning)
-                        .tint(Theme.brand)
+                    Button(items.isEmpty ? L("Scan") : "Scan Again", action: scan)
+                        .glassButtonStyle()
+                        .disabled(scanning)
                 }
             }
 
-            Picker("", selection: $tab) { ForEach(Tab.allCases) { Text(L($0.rawValue)).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
-                .tint(Theme.brand)
+            ChipPicker(items: Tab.allCases.map { ($0, L($0.rawValue)) },
+                       counts: [.review: items.filter { $0.category.reviewOnly }.count],
+                       selection: $tab)
+                .fixedSize()
 
-            Group {
-                switch tab {
-                case .clean: itemList(reviewOnly: false)
-                case .review: itemList(reviewOnly: true)
-                case .optimize: optimize
-                case .keep: keepList
-                case .history: history
-                }
+            switch tab {
+            case .clean:
+                if !items.isEmpty { summary }
+                listAndDetail(reviewOnly: false)
+            case .review:
+                listAndDetail(reviewOnly: true)
+            case .optimize: panel { optimize }
+            case .keep: panel { keepList }
+            case .history: panel { history }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .tileSurface()
         }
         .padding(24)
         .onAppear { catalog.loadIfNeeded() }
@@ -75,94 +77,270 @@ struct CleanupView: View {
         } message: { Text(result ?? "") }
     }
 
+    private func panel<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .tileSurface()
+    }
+
+    // MARK: Data
+
+    private var subtitle: String {
+        items.isEmpty ? "Scan for caches, leftovers and reclaimable space"
+                      : "\(items.count) items · \(Format.bytes(total(items))) found"
+    }
+
     private var selectedItems: [CleanupItem] { items.filter { selected.contains($0.url) } }
+    private func total(_ list: [CleanupItem]) -> Int64 { list.reduce(Int64(0)) { $0 + $1.size } }
 
     private var confirmMessage: String {
-        let size = Format.bytes(selectedItems.reduce(0) { $0 + $1.size })
+        let size = Format.bytes(total(selectedItems))
         var msg = permanent ? "\(size) will be deleted permanently. This can't be undone."
                             : "\(size) will be moved to the Trash."
+        if selectedItems.contains(where: { $0.category == .simulators }) {
+            msg += " Simulators are removed with xcrun simctl instead."
+        }
         if !blockers.isEmpty {
             msg += "\n\nThese apps are open and use some of the items: " + blockers.compactMap(\.localizedName).joined(separator: ", ")
         }
         return msg
     }
 
-    // MARK: Item lists
+    // MARK: Summary
 
-    private func itemList(reviewOnly: Bool) -> some View {
-        let cats = CleanupItem.Category.allCases.filter { $0.reviewOnly == reviewOnly }
+    private var summary: some View {
+        let picked = total(selectedItems)
+        let found = total(items.filter { !$0.category.reviewOnly })
+        return HStack(alignment: .center, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Selected to clean").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Format.bytes(picked))
+                        .font(.system(size: 44, weight: .bold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text("of \(Format.bytes(found)) found").foregroundStyle(Theme.inkSecondary).lineLimit(1)
+                }
+                categoryBar
+                    .frame(height: 10)
+                    .frame(maxWidth: 360)
+                Text("Solid parts are selected. Faded parts stay.")
+                    .font(.caption).foregroundStyle(Theme.inkSecondary)
+            }
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(CleanupItem.Level.allCases, id: \.self) { level in
+                    HStack(spacing: 8) {
+                        Text(level.meaning).font(.caption).foregroundStyle(Theme.inkSecondary)
+                            .lineLimit(1).truncationMode(.tail)
+                        CleanupLevelBadge(level: level)
+                    }
+                }
+            }
+            .layoutPriority(-1)
+        }
+        .padding(20)
+        .tileSurface()
+    }
+
+    /// One segment per category, sized by bytes; solid where selected, faded where not.
+    private var categoryBar: some View {
+        let list = items.filter { !$0.category.reviewOnly }
+        let all = max(Double(total(list)), 1)
+        let cats = CleanupItem.Category.allCases.filter { c in list.contains { $0.category == c } }
+        return GeometryReader { geo in
+            HStack(spacing: 2) {
+                ForEach(cats) { c in
+                    let inCat = list.filter { $0.category == c }
+                    let on = Double(total(inCat.filter { selected.contains($0.url) }))
+                    let off = Double(total(inCat)) - on
+                    let width = max(geo.size.width - CGFloat(cats.count - 1) * 2, 0)
+                    HStack(spacing: 0) {
+                        Rectangle().fill(c.color).frame(width: width * on / all)
+                        Rectangle().fill(c.color.opacity(0.25)).frame(width: width * off / all)
+                    }
+                    .help("\(c.rawValue): \(Format.bytes(Int64(on))) of \(Format.bytes(Int64(on + off))) selected")
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .accessibilityElement()
+        .accessibilityLabel("Selected by category")
+    }
+
+    // MARK: List + detail
+
+    private func listAndDetail(reviewOnly: Bool) -> some View {
         let shown = items.filter { $0.category.reviewOnly == reviewOnly }
-        return VStack(spacing: 0) {
-            List {
-                if items.isEmpty && !scanning {
-                    Text("Scan to find caches, build folders, leftovers and other space you can reclaim. Nothing is removed until you confirm.")
-                        .foregroundStyle(Theme.inkSecondary)
-                }
-                if reviewOnly && !shown.isEmpty {
-                    Text("These are never selected for you. Check each one before removing it.")
-                        .font(.caption).foregroundStyle(Theme.inkSecondary)
-                }
-                ForEach(cats) { cat in
-                    let list = shown.filter { $0.category == cat }
-                    if !list.isEmpty {
-                        Section {
-                            ForEach(list) { item in itemRow(item) }
-                        } header: {
-                            HStack {
-                                Toggle(cat.rawValue, isOn: Binding(
-                                    get: { list.allSatisfy { selected.contains($0.url) } },
-                                    set: { on in setSelected(list.map(\.url), on) }))
-                                Spacer()
-                                Text(Format.bytes(list.reduce(0) { $0 + $1.size })).monospacedDigit()
-                                    .foregroundStyle(Theme.inkSecondary)
+        return VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: Theme.gap) {
+                itemList(shown, reviewOnly: reviewOnly)
+                    .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .tileSurface()
+                detailPane(shown.first { $0.url == focused } ?? shown.first)
+                    .frame(width: 300)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            if !shown.isEmpty { cleanBar }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func itemList(_ shown: [CleanupItem], reviewOnly: Bool) -> some View {
+        let cats = CleanupItem.Category.allCases.filter { $0.reviewOnly == reviewOnly }
+        return List {
+            if items.isEmpty && !scanning {
+                Text("Scan to find caches, build folders, leftovers and other space you can reclaim. Nothing is removed until you confirm.")
+                    .foregroundStyle(Theme.inkSecondary)
+            } else if shown.isEmpty && !scanning {
+                Text(reviewOnly ? "Nothing to review." : "Nothing to clean. Check the Review tab for large files you might not need.")
+                    .foregroundStyle(Theme.inkSecondary)
+            } else {
+                Text(reviewOnly ? "These are never selected for you. Check each one before removing it."
+                                : "Right-click an item to never offer it again.")
+                    .font(.caption).foregroundStyle(Theme.inkSecondary)
+            }
+            ForEach(cats) { cat in
+                let list = shown.filter { $0.category == cat }
+                if !list.isEmpty {
+                    Section {
+                        ForEach(list) { item in itemRow(item) }
+                    } header: {
+                        HStack(spacing: 8) {
+                            Toggle(isOn: Binding(get: { list.allSatisfy { selected.contains($0.url) } },
+                                                 set: { setSelected(list.map(\.url), $0) })) {
+                                Label(cat.rawValue, systemImage: cat.symbol)
+                                    .font(.callout.weight(.semibold)).foregroundStyle(.primary)
                             }
+                            .toggleStyle(.checkbox)
+                            Spacer()
+                            Text(Format.bytes(total(list))).monospacedDigit().foregroundStyle(Theme.inkSecondary)
                         }
                     }
                 }
             }
-            HStack {
-                Toggle("Delete permanently (skip the Trash)", isOn: $permanent)
-                Spacer()
-                Text("\(Format.bytes(selectedItems.reduce(0) { $0 + $1.size })) selected")
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.brand)
-                Button(L("Clean") + "…") {
-                    blockers = engine.blockingApps(for: selectedItems)
-                    confirm = true
-                }
-                .keyboardShortcut(.defaultAction)
-                .tint(Theme.brand)
-                .disabled(selected.isEmpty)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Theme.tile)
-            .overlay(alignment: .top) {
-                Rectangle().fill(Theme.tileBorder).frame(height: 1)
-            }
         }
+        .scrollContentBackground(.hidden)
     }
 
     private func itemRow(_ item: CleanupItem) -> some View {
-        HStack {
+        let isFocused = item.url == (focused ?? items.first { $0.category.reviewOnly == item.category.reviewOnly }?.url)
+        return HStack(spacing: 10) {
             Toggle("", isOn: Binding(get: { selected.contains(item.url) },
                                      set: { setSelected([item.url], $0) }))
-                .labelsHidden()
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 16, height: 16)
-            VStack(alignment: .leading) {
-                Text(item.note.map { "\(item.url.lastPathComponent) — \($0)" } ?? item.url.lastPathComponent).lineLimit(1)
-                Text(item.url.path).font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
+                .toggleStyle(.checkbox).labelsHidden()
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Text(item.note ?? AgentScanner.abbreviate(item.url.path))
+                    .font(.caption).foregroundStyle(Theme.inkSecondary).lineLimit(1).truncationMode(.middle)
             }
-            Spacer()
-            Text(Format.bytes(item.size)).monospacedDigit()
+            Spacer(minLength: 6)
+            CleanupLevelBadge(level: item.category.level)
+            Text(Format.bytes(item.size)).monospacedDigit().frame(minWidth: 64, alignment: .trailing)
         }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = item.url }
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isFocused ? Theme.brand.opacity(0.12) : Color.clear)
+                .padding(.horizontal, 6)
+        )
         .contextMenu {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Button("Never Offer This Again") {
-                engine.keep(item.url)
-                items.removeAll { $0.url == item.url }
-                selected.remove(item.url)
+            Button("Never Offer This Again") { neverOffer(item) }
+        }
+    }
+
+    @ViewBuilder private func detailPane(_ item: CleanupItem?) -> some View {
+        if let item {
+            let c = item.category
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: c.symbol)
+                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(c.color.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    CleanupLevelBadge(level: c.level)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.url.lastPathComponent).font(.headline).lineLimit(2)
+                    Text(Format.bytes(item.size)).font(.system(size: 28, weight: .bold).monospacedDigit())
+                }
+                fact("What it is", c.whatItIs + (item.note.map { c == .buildFolders ? " Project: \($0)." : "" } ?? ""))
+                fact("Does it come back?", c.comesBack, good: c.comesBackIsGood)
+                fact("Goes to", goesTo(item))
+                HStack(spacing: 8) {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                    Button("Never Offer") { neverOffer(item) }
+                }
+                .glassButtonStyle()
+                .controlSize(.small)
+                Spacer(minLength: 0)
+            }
+            .padding(Theme.tilePadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .tileSurface()
+        } else {
+            EmptyState(icon: "sparkles", title: "Nothing selected",
+                       message: "Select an item to see what it is and whether it comes back.")
+                .tileSurface()
+        }
+    }
+
+    private func fact(_ title: String, _ text: String, good: Bool? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(Theme.inkMuted)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if good == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.brand) }
+                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func goesTo(_ item: CleanupItem) -> String {
+        switch item.category {
+        case .simulators: return "Removed with xcrun simctl delete, so Xcode's simulator list stays correct. It doesn't go to the Trash."
+        case .trash: return "Emptied permanently. This can't be undone."
+        default: return permanent ? "Deleted permanently. It skips the Trash." : "The Trash, so you can put it back."
+        }
+    }
+
+    /// Floating bar: selected size, Trash or permanent, and Clean.
+    private var cleanBar: some View {
+        let picked = selectedItems
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Format.bytes(total(picked))).font(.headline.monospacedDigit())
+                Text("\(picked.count) item\(picked.count == 1 ? "" : "s") · \(permanent ? "deleted permanently" : "to the Trash")")
+                    .font(.caption).foregroundStyle(Theme.inkSecondary)
+            }
+            Toggle("Delete permanently", isOn: $permanent)
+                .toggleStyle(.switch).controlSize(.small)
+            Button {
+                blockers = engine.blockingApps(for: picked)
+                confirm = true
+            } label: {
+                Text(L("Clean") + "…").fontWeight(.semibold).frame(minWidth: 90)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.brand)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .disabled(picked.isEmpty)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .floatingGlass(in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.tileHighlight, lineWidth: 1))
+        .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Other tabs
@@ -179,6 +357,7 @@ struct CleanupView: View {
                     optimizeStatus[task] = "Running…"
                     engine.run(task) { _, msg in optimizeStatus[task] = msg }
                 }
+                .glassButtonStyle()
                 .disabled(task.needsHelper && !helper.isEnabled)
                 .help(task.needsHelper && !helper.isEnabled ? "Needs the privileged helper" : "")
             }
@@ -227,10 +406,19 @@ struct CleanupView: View {
         if on { selected.formUnion(urls) } else { selected.subtract(urls) }
     }
 
+    private func neverOffer(_ item: CleanupItem) {
+        engine.keep(item.url)
+        items.removeAll { $0.url == item.url }
+        selected.remove(item.url)
+        if focused == item.url { focused = nil }
+        CleanupBoard.shared.update(with: items)
+    }
+
     private func scan() {
         scanning = true
         items = []
         selected = []
+        focused = nil
         let keep = engine.keepList
         let ids = Set(catalog.apps.map(\.bundleID).filter { !$0.isEmpty })
         DispatchQueue.global(qos: .userInitiated).async {
@@ -238,10 +426,10 @@ struct CleanupView: View {
                 DispatchQueue.main.async { scanStep = step }
             }
             DispatchQueue.main.async {
-                items = found
-                CleanupBoard.shared.itemCount = found.count
-                // Pre-select safe categories only; review-only items stay unselected.
-                selected = Set(found.filter { !$0.category.reviewOnly }.map(\.url))
+                items = found.sorted { $0.size > $1.size }
+                CleanupBoard.shared.update(with: found)
+                // Only Safe items are preselected. Check first and Your files stay unticked.
+                selected = Set(found.filter { $0.category.level == .safe && !$0.category.reviewOnly }.map(\.url))
                 scanning = false
                 scanStep = ""
             }
@@ -260,6 +448,8 @@ struct CleanupView: View {
             let removed = Set(outcome.removed)
             items.removeAll { removed.contains($0.url) }
             selected.subtract(removed)
+            if let f = focused, removed.contains(f) { focused = nil }
+            CleanupBoard.shared.update(with: items)
             var msg = "Freed \(Format.bytes(outcome.freed))."
             if !outcome.failed.isEmpty {
                 msg += "\n\(outcome.failed.count) items couldn't be removed:\n"

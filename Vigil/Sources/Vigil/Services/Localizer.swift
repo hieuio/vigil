@@ -55,7 +55,7 @@ enum Translations {
 
     static let es: [String: String] = [
         "Summary": "Resumen", "Performance": "Rendimiento", "Processes": "Procesos", "Apps": "Apps",
-        "Bluetooth": "Bluetooth", "Cleanup": "Limpieza", "Agents": "Agentes", "Disk space": "Espacio en disco",
+        "Bluetooth": "Bluetooth", "Cleanup": "Limpieza", "Agents": "Agentes", "Monitor": "Supervisar", "Space": "Espacio", "Disk space": "Espacio en disco",
         "CPU": "CPU", "Memory": "Memoria", "Network": "Red", "Disk": "Disco", "Energy": "Energía",
         "GPU": "GPU", "Neural Engine": "Neural Engine", "Power": "Energía", "Thermals": "Temperaturas",
         "Battery": "Batería", "1 hour": "1 hora", "24 hours": "24 horas", "7 days": "7 días", "30 days": "30 días",
@@ -75,7 +75,7 @@ enum Translations {
 
     static let fr: [String: String] = [
         "Summary": "Résumé", "Performance": "Performances", "Processes": "Processus", "Apps": "Apps",
-        "Bluetooth": "Bluetooth", "Cleanup": "Nettoyage", "Agents": "Agents", "Disk space": "Espace disque",
+        "Bluetooth": "Bluetooth", "Cleanup": "Nettoyage", "Agents": "Agents", "Monitor": "Surveiller", "Space": "Espace", "Disk space": "Espace disque",
         "CPU": "CPU", "Memory": "Mémoire", "Network": "Réseau", "Disk": "Disque", "Energy": "Énergie",
         "GPU": "GPU", "Neural Engine": "Neural Engine", "Power": "Alimentation", "Thermals": "Températures",
         "Battery": "Batterie", "1 hour": "1 heure", "24 hours": "24 heures", "7 days": "7 jours", "30 days": "30 jours",
@@ -95,7 +95,7 @@ enum Translations {
 
     static let de: [String: String] = [
         "Summary": "Übersicht", "Performance": "Leistung", "Processes": "Prozesse", "Apps": "Apps",
-        "Bluetooth": "Bluetooth", "Cleanup": "Aufräumen", "Agents": "Agenten", "Disk space": "Speicherplatz",
+        "Bluetooth": "Bluetooth", "Cleanup": "Aufräumen", "Agents": "Agenten", "Monitor": "Überwachen", "Space": "Speicher", "Disk space": "Speicherplatz",
         "CPU": "CPU", "Memory": "Speicher", "Network": "Netzwerk", "Disk": "Festplatte", "Energy": "Energie",
         "GPU": "GPU", "Neural Engine": "Neural Engine", "Power": "Leistungsaufnahme", "Thermals": "Temperaturen",
         "Battery": "Batterie", "1 hour": "1 Stunde", "24 hours": "24 Stunden", "7 days": "7 Tage", "30 days": "30 Tage",

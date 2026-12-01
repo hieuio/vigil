@@ -41,6 +41,38 @@ struct SidebarAskAICard: View {
     }
 }
 
+/// Round glass ✨ button pinned to the bottom-right of every page, as in the
+/// redesign. ⌘J stays on the sidebar card so the shortcut is registered once.
+struct FloatingAskAIButton: View {
+    let page: Page
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var open = false
+    @State private var hovering = false
+
+    var body: some View {
+        // Cleanup and Agents keep their Clean button in that corner.
+        if prefs.aiEnabled, page != .cleanup, page != .agents {
+            Button { open = true } label: {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .floatingGlass(in: Circle(), interactive: true)
+            .overlay(Circle().strokeBorder(Theme.tileHighlight, lineWidth: 1))
+            .shadow(color: .black.opacity(hovering ? 0.18 : 0.10), radius: hovering ? 12 : 8, y: 3)
+            .scaleEffect(hovering ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.15), value: hovering)
+            .onHover { hovering = $0 }
+            .help("Ask \(prefs.aiAgentKind.title) about \(page.title) (⌘J)")
+            .accessibilityLabel("Ask AI about \(page.title)")
+            .popover(isPresented: $open, arrowEdge: .top) { AskAIPanel(page: page) }
+        }
+    }
+}
+
 /// Agent picker, suggested questions, a free-text question, and the streamed answer.
 struct AskAIPanel: View {
     let page: Page
