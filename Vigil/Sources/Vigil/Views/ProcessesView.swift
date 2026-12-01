@@ -22,6 +22,10 @@ struct ProcessesView: View {
     @State private var collapsed: Set<String> = []
     @State private var confirmForceQuit: ProcessRow?
     @State private var cpuTrail: [pid_t: [Double]] = [:]
+    @AppStorage("processLayout") private var layout: Layout = .bubbles
+    @State private var bubbleMetric: ProcessBubbles.Metric = .cpu
+
+    enum Layout: String { case bubbles, table }
 
     enum Filter: String, CaseIterable { case all = "All", apps = "Apps", background = "Background" }
     enum SortKey { case name, pid, user, cpu, memory, threads, power }
@@ -30,7 +34,24 @@ struct ProcessesView: View {
         HSplitView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 header
-                table
+                if layout == .bubbles {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Text("Bubble size").font(.caption).foregroundStyle(Theme.inkMuted)
+                            ChipPicker(items: ProcessBubbles.Metric.allCases.map { ($0, $0.rawValue) }, selection: $bubbleMetric).fixedSize()
+                            Spacer()
+                            Text("Solid: apps you opened · Faded: background tasks").font(.caption).foregroundStyle(Theme.inkMuted)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        ProcessBubbles(rows: sections.flatMap { $0.1.map(\.0) }, metric: bubbleMetric, selection: $selection)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .tileSurface()
+                    .glassAppear(2)
+                } else {
+                    table
+                }
             }
             .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
             .frame(minWidth: 620)
@@ -84,6 +105,8 @@ struct ProcessesView: View {
                 }
                 .buttonStyle(.plain)
                 .help(tree ? "Show a flat list" : "Show each process under the one that started it")
+                ChipPicker(items: [(Layout.bubbles, "Bubbles"), (Layout.table, "Table")], selection: $layout).fixedSize()
+                    .help("Bubbles show the busiest processes at a glance; the table lists every one")
                 Menu(owner) {
                     ForEach(owners, id: \.self) { o in Button(o) { owner = o } }
                 }
@@ -346,9 +369,18 @@ struct ProcessInspector: View {
     let onForceQuit: () -> Void
     @ObservedObject private var nav = Navigator.shared
 
+    /// Fits without scrolling; scrolls only if the window is shorter than the inspector.
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .tileSurface()
+    }
+
+    private var content: some View {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     Image(nsImage: processIcon(row)).resizable().frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
@@ -376,20 +408,35 @@ struct ProcessInspector: View {
                               format: { String(format: "%.1f%%", $0 * 100) }, color: Theme.Metric.cpu.color)
                         .frame(height: 56)
                 }
+                let verdict = ProcessVerdict.text(row, totalMemory: totalMemory)
+                Text(verdict.0)
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(verdict.1.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 Divider()
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
-                    fact("Status", row.status)
-                    fact("Memory", Format.bytes(row.memory))
-                    fact("Threads", "\(row.threads)")
-                    fact("Power draw", Format.milliwatts(row.watts))
-                    fact("Parent", parentName.map { "\($0) (\(row.ppid))" } ?? "\(row.ppid)")
-                    fact("User", "\(row.user) (UID \(row.uid))")
-                    fact("Started", row.started == .distantPast ? "—" : row.started.formatted(date: .numeric, time: .shortened))
-                    fact("Uptime", row.started == .distantPast ? "—" : Format.clock(Date().timeIntervalSince(row.started)))
-                    fact("CPU time", Format.cpuTime(row.cpuTimeSeconds))
-                    fact("CPU share", String(format: "%.2f %% of total", row.cpu / Double(max(coreCount, 1))))
-                    fact("RAM share", totalMemory > 0 ? String(format: "%.2f %%", Double(row.memory) / Double(totalMemory) * 100) : "—")
+                // Two columns of short facts instead of one long list, so the
+                // inspector fits without scrolling.
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    GridRow { fact("Status", row.status); fact("Memory", Format.bytes(row.memory)) }
+                    GridRow { fact("Threads", "\(row.threads)"); fact("Power", Format.milliwatts(row.watts)) }
+                    GridRow {
+                        fact("Uptime", row.started == .distantPast ? "—" : Format.clock(Date().timeIntervalSince(row.started)))
+                        fact("CPU time", Format.cpuTime(row.cpuTimeSeconds))
+                    }
+                    GridRow {
+                        fact("CPU share", String(format: "%.1f%%", row.cpu / Double(max(coreCount, 1))))
+                        fact("RAM share", totalMemory > 0 ? String(format: "%.1f%%", Double(row.memory) / Double(totalMemory) * 100) : "—")
+                    }
+                }
+                .font(.callout)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    GridRow { fact("Parent", parentName.map { "\($0) (\(row.ppid))" } ?? "\(row.ppid)") }
+                    GridRow { fact("User", "\(row.user) (UID \(row.uid))") }
+                    GridRow {
+                        fact("Started", row.started == .distantPast ? "—" : row.started.formatted(date: .numeric, time: .shortened))
+                    }
                     GridRow {
                         Text("Path").foregroundStyle(Theme.inkMuted)
                         Text(row.path.isEmpty ? "—" : row.path).lineLimit(1).truncationMode(.middle)
@@ -415,12 +462,10 @@ struct ProcessInspector: View {
                 .actionStyle(.link)
             }
             .padding(Theme.tilePadding)
-        }
-        .tileSurface()
     }
 
     private func fact(_ k: String, _ v: String) -> some View {
-        GridRow {
+        Group {
             Text(k).foregroundStyle(Theme.inkMuted)
             Text(v).monospacedDigit().lineLimit(1).foregroundStyle(Theme.inkSecondary)
         }

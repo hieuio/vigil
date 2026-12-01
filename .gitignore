@@ -61,3 +61,4 @@ Icon?
 # Local scratch
 artifacts/
 *.profraw
+.wrangler/

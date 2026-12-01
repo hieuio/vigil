@@ -9,31 +9,68 @@ struct BluetoothView: View {
     @State private var confirmForget: BluetoothDevice?
     @State private var renaming: BluetoothDevice?
     @State private var newName = ""
+    @AppStorage("bluetoothLayout") private var layout: Layout = .map
+    @State private var picked: BluetoothDevice.ID?
+
+    enum Layout: String { case map, list }
+
+    private var lowBattery: [BluetoothDevice] { bt.connected.filter { ($0.battery.lowest ?? 100) <= 15 } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.gap) {
-                PageHeader(title: L("Bluetooth"), subtitle: "Bluetooth on \(Host.current().localizedName ?? "this Mac") · \(bt.connected.count) connected", page: .bluetooth) {
-                    HStack(spacing: 8) {
-                        Button {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
-                        } label: { Label("Bluetooth Settings…", systemImage: Icon.systemSettings) }
-                        Button { bt.refresh() } label: { Label("Refresh", systemImage: Icon.refresh) }
-                    }
-                    .actionStyle(.secondary)
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            PageHeader(title: L("Bluetooth"), subtitle: "\(bt.connected.count) connected · closer to your Mac means a stronger signal", page: .bluetooth) {
+                HStack(spacing: 8) {
+                    Button {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+                    } label: { Label("Bluetooth Settings…", systemImage: Icon.systemSettings) }
+                    Button { bt.refresh() } label: { Label("Refresh", systemImage: Icon.refresh) }
                 }
-
-                if !bt.poweredOn {
-                    Label("Bluetooth is off. Turn it on in Bluetooth Settings.", systemImage: Theme.Status.warning.symbol)
-                        .foregroundStyle(Theme.Status.warning.color)
-                }
-
-                section("Connected", bt.connected, empty: "No devices connected.")
-                section("Paired, not connected", bt.notConnected, empty: "No other paired devices.")
-                nearbySection
+                .actionStyle(.secondary)
             }
-            .padding(24)
+
+            if !bt.poweredOn {
+                Label("Bluetooth is off. Turn it on in Bluetooth Settings.", systemImage: Theme.Status.warning.symbol)
+                    .foregroundStyle(Theme.Status.warning.color)
+            }
+            if !lowBattery.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "battery.25").foregroundStyle(Theme.Status.critical.color)
+                    Text("\(lowBattery.map(\.name).joined(separator: ", ")) \(lowBattery.count == 1 ? "is" : "are") almost out of battery.")
+                        .fontWeight(.semibold)
+                    Text("Charge \(lowBattery.count == 1 ? "it" : "them") soon.").foregroundStyle(Theme.inkSecondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Theme.Status.critical.color.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            ChipPicker(items: [(Layout.map, "Map"), (Layout.list, "List")], selection: $layout).fixedSize()
+
+            if layout == .map {
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    BluetoothRadar(devices: bt.paired, selection: $picked, symbol: symbol(for:))
+                        .padding(Theme.tilePadding)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .tileSurface()
+                    deviceCard(bt.paired.first { $0.id == picked } ?? bt.connected.first ?? bt.paired.first)
+                        .frame(width: 280)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+                .frame(maxHeight: .infinity)
+                .glassAppear(2)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.gap) {
+                        section("Connected", bt.connected, empty: "No devices connected.")
+                        section("Paired, not connected", bt.notConnected, empty: "No other paired devices.")
+                        nearbySection
+                    }
+                }
+            }
         }
+        .padding(24)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: layout)
         .onAppear { bt.refresh() }
         .aiContext(.bluetooth) { AISnapshot.bluetooth(bt) }
         .onDisappear { bt.stopScan() }
@@ -52,6 +89,89 @@ struct BluetoothView: View {
         } message: {
             Text("The new name is shown in Vigil. Leave it empty to restore the device's own name.")
         }
+    }
+
+    // MARK: Map detail card
+
+    @ViewBuilder
+    private func deviceCard(_ d: BluetoothDevice?) -> some View {
+        if let d {
+            let strength = BluetoothRadar.strength(d)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol(for: d)).font(.title2).frame(width: 44, height: 44)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.name).font(.headline).lineLimit(1)
+                        Text("\(bt.typeLabel(d)) · \(d.isConnected ? "Connected" : "Paired, not connected")")
+                            .font(.caption).foregroundStyle(Theme.inkSecondary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Battery").font(.caption).foregroundStyle(Theme.inkMuted)
+                    if let l = d.battery.left, let r = d.battery.right {
+                        batteryRow("L", l); batteryRow("R", r)
+                        if let c = d.battery.caseLevel { batteryRow("Case", c) }
+                    } else if let m = d.battery.main ?? d.battery.left ?? d.battery.right {
+                        batteryRow(nil, m)
+                    } else {
+                        Text("Not reported by this device").font(.callout).foregroundStyle(Theme.inkSecondary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Signal").font(.caption).foregroundStyle(Theme.inkMuted)
+                    HStack(spacing: 6) {
+                        SignalBars(rssi: d.isConnected ? d.rssi : nil)
+                        Text(strength).fontWeight(.semibold)
+                        if d.isConnected, let r = d.rssi { Text("\(r) dBm").font(.caption.monospacedDigit()).foregroundStyle(Theme.inkMuted) }
+                    }
+                    Text(strength.hasPrefix("Weak") || strength == "Very weak" ? "Move it closer to your Mac if it cuts out."
+                         : d.isConnected ? "Close enough for a steady connection." : "Turn it on and bring it near to connect.")
+                        .font(.caption).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if d.classic != nil {
+                    Button { bt.toggleConnection(d) } label: {
+                        Label(d.isConnected ? L("Disconnect") : L("Connect"),
+                              systemImage: d.isConnected ? "minus.circle" : "link").frame(maxWidth: .infinity)
+                    }
+                    .actionStyle(d.isConnected ? .secondary : .primary)
+                }
+                HStack(spacing: 8) {
+                    Button { newName = d.name; renaming = d } label: { Text(L("Rename…")).frame(maxWidth: .infinity) }
+                    Button { confirmForget = d } label: { Text(L("Forget…")).frame(maxWidth: .infinity) }
+                        .foregroundStyle(Theme.Status.critical.color)
+                }
+                .actionStyle(.secondary)
+                .controlSize(.small)
+            }
+            .padding(Theme.tilePadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .tileSurface()
+            .id(d.id)
+            .transition(.opacity)
+        } else {
+            EmptyState(icon: Icon.nearby, title: "No paired devices",
+                       message: "Pair a device in Bluetooth Settings and it appears on the map.")
+                .tileSurface()
+        }
+    }
+
+    private func batteryRow(_ label: String?, _ level: Int) -> some View {
+        let low = level <= 15
+        let color = low ? Theme.Status.critical.color : level <= 40 ? Theme.Status.warning.color : Theme.brand
+        return HStack(spacing: 8) {
+            if let label { Text(label).font(.caption.weight(.bold)).frame(width: 30, alignment: .leading) }
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.inkSecondary, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color)
+                    .frame(width: max(2, 31 * CGFloat(level) / 100)).padding(2.5)
+            }
+            .frame(width: 36, height: 17)
+            Text("\(level)%").fontWeight(.semibold).monospacedDigit().foregroundStyle(low ? color : .primary)
+            if low { Text("Charge soon").font(.caption).foregroundStyle(color) }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Sections

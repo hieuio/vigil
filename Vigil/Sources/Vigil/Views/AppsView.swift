@@ -13,6 +13,9 @@ struct AppsView: View {
     @State private var sortOrder = [KeyPathComparator(\InstalledApp.name)]
     @State private var confirmUninstall: InstalledApp?
     @State private var error: String?
+    @AppStorage("appsLayout") private var layout: Layout = .shelf
+
+    enum Layout: String { case shelf, table }
 
     enum Tab: String, CaseIterable, Identifiable {
         case installed = "Installed", startup = "Startup"
@@ -33,22 +36,35 @@ struct AppsView: View {
                     .disabled(catalog.loading)
                 if catalog.loading { ScanPulse() }
                 Spacer()
-            }
-
-            // Tables keep their own opaque background unless it's hidden; clip so the
-            // header and rows follow the tile's rounded corners.
-            Group {
-                switch tab {
-                case .installed: installed
-                case .startup: StartupItemsList(search: search)
+                if tab == .installed {
+                    ChipPicker(items: [(Layout.shelf, "Cards"), (Layout.table, "Table")], selection: $layout).fixedSize()
                 }
             }
-            .scrollContentBackground(.hidden)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .tileSurface()
-            .glassAppear(2)
+
+            if tab == .installed && layout == .shelf {
+                AppShelf(apps: rows,
+                         startupOn: catalog.startupItems.filter(\.isEnabled).count,
+                         onDetails: { nav.detailApp = $0 },
+                         onUninstall: { confirmUninstall = $0 },
+                         onShowStartup: { tab = .startup })
+                    .glassAppear(2)
+            } else {
+                // Tables keep their own opaque background unless it's hidden; clip so the
+                // header and rows follow the tile's rounded corners.
+                Group {
+                    switch tab {
+                    case .installed: installed
+                    case .startup: StartupItemsList(search: search)
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                .tileSurface()
+                .glassAppear(2)
+            }
         }
         .padding(24)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: layout)
         .onAppear { catalog.loadIfNeeded() }
         .aiContext(.apps) { AISnapshot.apps(catalog.apps, startup: catalog.startupItems, tab: tab.rawValue) }
         .destructiveConfirm(
