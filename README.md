@@ -2,6 +2,8 @@
 
 Native macOS system monitor — Swift + SwiftUI, no third-party dependencies, macOS 13+, universal (Apple silicon + Intel).
 
+**Website:** https://vigil-hieu4km.pages.dev/ · **Download:** [Vigil.dmg](https://vigil-hieu4km.pages.dev/download)
+
 **License:** [MIT](LICENSE). This repository ships as open source: all pages are unlocked and Vigil does not contact a license server unless you build with commercial seat licensing enabled.
 
 | Doc | Purpose |
