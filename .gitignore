@@ -65,3 +65,6 @@ artifacts/
 Vigil/Resources/dmg/background.png
 Vigil/Resources/dmg/background@2x.png
 Vigil/Resources/dmg/background.tiff
+
+# Landing site — lives in its own private repo (simpoai/x-agent-workspace/vigil-landing)
+landing/
